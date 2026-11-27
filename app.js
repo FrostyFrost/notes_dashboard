@@ -637,6 +637,18 @@ async function openAttachmentById(id) {
     const rawBlob = await res.blob();
     const mime = rawBlob.type || att.mime || guessMime(att.name);
     const blob = new Blob([rawBlob], { type: mime });
+    // iOS Safari не поддерживает download для blob URL — используем Share sheet (Files/AirDrop)
+    const file = new File([blob], att.name || "file", { type: mime });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] });
+        setSyncStatus("");
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") { setSyncStatus(""); return; }
+        // иначе пробуем обычный download
+      }
+    }
     const objectUrl = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = objectUrl;
