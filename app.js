@@ -627,7 +627,12 @@ async function openAttachmentById(id) {
     if (!res.ok) {
       let msg = "";
       try { msg = (await res.json()).message || ""; } catch {}
-      throw new Error(`HTTP ${res.status}${msg ? " — " + msg : ""}`);
+      const hint = res.status === 404
+        ? ` — проверьте, что файл запушен в репозиторий ${s.repo} (ветка ${s.branch}) и что PAT даёт доступ к этому private-репо`
+        : res.status === 401 ? " — PAT недействителен или истёк"
+        : res.status === 403 ? " — PAT не имеет прав (нужен classic token с scope repo)"
+        : "";
+      throw new Error(`HTTP ${res.status}${msg ? " — " + msg : ""}${hint}`);
     }
     const rawBlob = await res.blob();
     const mime = rawBlob.type || att.mime || guessMime(att.name);
