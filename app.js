@@ -169,7 +169,7 @@ function attachmentHtml(n) {
   if (!n.attachment) return "";
   const a = n.attachment;
   const size = a.size ? ` <span class="muted">· ${escapeHtml(fmtSize(a.size))}</span>` : "";
-  return `<div class="item-attach"><button type="button" class="attach-link" data-id="${escapeHtml(n.id)}" title="Открыть файл в новом окне">📎 ${escapeHtml(a.name)}${size}</button></div>`;
+  return `<div class="item-attach"><button type="button" class="attach-link" data-id="${escapeHtml(n.id)}" title="Скачать файл">📎 ${escapeHtml(a.name)}${size}</button></div>`;
 }
 function normalizeNote(raw) {
   if (!raw || typeof raw !== "object") return null;
@@ -638,8 +638,12 @@ async function openAttachmentById(id) {
     const mime = rawBlob.type || att.mime || guessMime(att.name);
     const blob = new Blob([rawBlob], { type: mime });
     const objectUrl = URL.createObjectURL(blob);
-    const w = window.open(objectUrl, "_blank");
-    if (!w) window.location.href = objectUrl;
+    const a = document.createElement("a");
+    a.href = objectUrl;
+    a.download = att.name || "file";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
     setTimeout(() => URL.revokeObjectURL(objectUrl), 5 * 60 * 1000);
     setSyncStatus("");
   } catch (e) {
