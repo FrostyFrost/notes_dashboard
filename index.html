@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Заметки</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="app-header">
+  <div class="header-left">
+    <span class="logo">✚</span>
+    <h1>Заметки</h1>
+    <span id="sync-status" class="sync-status" title="Статус синхронизации"></span>
+  </div>
+  <div class="header-right">
+    <button id="btn-settings" class="btn btn-ghost" title="Настройки">⚙</button>
+    <button id="btn-file" class="btn btn-ghost" title="Загрузить файл заметок">📁</button>
+    <button id="btn-sync" class="btn btn-primary" title="Синхронизировать с GitHub (pull + push)">☁⇄</button>
+  </div>
+</header>
+
+<nav class="stats-bar">
+  <span class="stat"><b id="stat-total">0</b> записей</span>
+  <span class="stat"><b id="stat-month">0</b> в этом месяце</span>
+  <span class="stat"><b id="stat-tags">0</b> тегов</span>
+</nav>
+
+<main>
+  <div class="toolbar-row">
+    <button id="btn-new" class="btn btn-success">+ Новая заметка</button>
+    <span id="filtered-count" class="muted"></span>
+  </div>
+
+  <!-- Фильтры -->
+  <section class="filters card">
+    <div class="filters-tags">
+      <span class="filters-label">Теги:</span>
+      <div id="tag-filter" class="tag-filter"></div>
+    </div>
+    <div class="filters-time">
+      <span class="filters-label">Время:</span>
+      <select id="time-preset">
+        <option value="all">За всё время</option>
+        <option value="30d">Последние 30 дней</option>
+        <option value="month">Этот месяц</option>
+        <option value="year">Этот год</option>
+        <option value="custom">Свой период</option>
+      </select>
+      <input type="date" id="time-from" title="С">
+      <span class="muted">—</span>
+      <input type="date" id="time-to" title="По">
+      <button id="filters-clear" class="btn btn-ghost btn-sm">Сбросить</button>
+    </div>
+  </section>
+
+  <div class="layout">
+    <!-- Хронология -->
+    <section id="timeline-section">
+      <div id="timeline"></div>
+    </section>
+
+    <!-- Графики -->
+    <aside class="charts-col">
+      <div class="card chart-card">
+        <h2 class="chart-title">📈 График показателя</h2>
+        <label class="field">
+          <span>Ключ</span>
+          <select id="chart-key"></select>
+        </label>
+        <div id="chart-stats" class="chart-stats"></div>
+        <div id="chart-body" class="chart-body"></div>
+        <p id="chart-empty" class="muted hidden">Нет данных для графика (добавьте метрики в заметки, например «температура»: 36.6)</p>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<!-- Модалка заметки -->
+<div id="modal" class="modal-backdrop hidden">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-header">
+      <h2 id="modal-title">Новая заметка</h2>
+      <button id="modal-close" class="icon-btn" aria-label="Закрыть">✕</button>
+    </div>
+    <form id="note-form">
+      <input type="hidden" id="note-id">
+      <div class="field-row">
+        <label class="field" style="flex:1">
+          <span>Заголовок</span>
+          <input type="text" id="note-title" required maxlength="200" placeholder="Например: Приём у терапевта">
+        </label>
+        <label class="field" style="max-width:180px">
+          <span>Дата</span>
+          <input type="date" id="note-date" required>
+        </label>
+      </div>
+      <label class="field">
+        <span>Краткий итог</span>
+        <input type="text" id="note-summary" maxlength="300" placeholder="Одна строка: что важно">
+      </label>
+      <label class="field">
+        <span>Теги</span>
+        <input type="text" id="note-tags" list="known-tags" placeholder="врач, общий анализ крови, результаты">
+        <datalist id="known-tags"></datalist>
+        <small>Разделяйте теги запятой</small>
+      </label>
+      <label class="field">
+        <span>Полная информация</span>
+        <textarea id="note-body" rows="6" maxlength="5000" placeholder="Детали приёма или анализов: диагноз, рекомендации, результаты…"></textarea>
+      </label>
+      <div class="field">
+        <span>Показатели (key-value)</span>
+        <div id="metrics-rows"></div>
+        <div class="metrics-actions">
+          <button type="button" id="metric-add" class="btn btn-ghost btn-sm">+ Добавить показатель</button>
+          <small class="muted">Например: температура = 36.6 — потом появится на графике</small>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="note-delete" class="btn btn-danger hidden">Удалить</button>
+        <span class="spacer"></span>
+        <button type="button" id="note-cancel" class="btn btn-ghost">Отмена</button>
+        <button type="submit" class="btn btn-primary">Сохранить</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Настройки -->
+<div id="settings-modal" class="modal-backdrop hidden">
+  <div class="modal settings-modal" role="dialog" aria-modal="true">
+    <div class="modal-header">
+      <h2>Настройки</h2>
+      <button id="settings-close" class="icon-btn" aria-label="Закрыть">✕</button>
+    </div>
+    <form id="settings-form">
+      <p class="muted">Кнопка <b>☁⇄</b> делает pull + push: подтягивает свежие заметки (merge по `updated`), затем отправляет объединённую версию обратно. Без токена — файл скачается для ручного коммита.</p>
+      <label class="field">
+        <span>GitHub PAT (для отправки)</span>
+        <input type="password" id="gh-token" placeholder="ghp_... (опционально)">
+        <small class="muted">⚠ Токен хранится в localStorage браузера (DevTools → Application → Local Storage). Не вставляйте его в чаты, не коммитьте в git.</small>
+      </label>
+      <label class="field">
+        <span>Приватный репозиторий данных</span>
+        <input type="text" id="gh-repo" value="FrostyFrost/notes-data">
+      </label>
+      <label class="field">
+        <span>Файл в репозитории</span>
+        <input type="text" id="gh-file" value="notes.jsonl">
+      </label>
+      <label class="field">
+        <span>Ветка</span>
+        <input type="text" id="gh-branch" value="main">
+      </label>
+      <div class="modal-actions">
+        <button type="button" id="settings-clear-token" class="btn btn-ghost">Сбросить токен</button>
+        <span class="spacer"></span>
+        <button type="button" id="settings-cancel" class="btn btn-ghost">Отмена</button>
+        <button type="submit" class="btn btn-primary">Сохранить</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="toast-container" class="toast-container"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

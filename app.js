@@ -1,0 +1,1014 @@
+/* Заметки — приложение (локальный файл + синхронизация через GitHub Contents API) */
+"use strict";
+
+/* ---------- Константы ---------- */
+const DEFAULT_SETTINGS = {
+  token: "",
+  repo: "FrostyFrost/notes-data",
+  file: "notes.jsonl",
+  branch: "main",
+};
+const TOKEN_NOTICE_KEY = "notes.token-notice-seen";
+const SETTINGS_KEY = "notes.settings";
+const NOTE_SELECT_FILE_ACTIVE_KEY = "notes.fileHandle";
+
+/* ---------- Состояние ---------- */
+let notes = [];             // текущий список заметок
+let tombstones = [];        // [{id, deletedAt}]
+let filters = { tags: new Set(), preset: "all", from: "", to: "" };
+let editingId = null;
+let fileHandle = null;
+let chartKey = "";          // выбранный ключ графика
+
+/* ---------- DOM ---------- */
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+const els = {
+  timeline: $("#timeline"),
+  tagFilter: $("#tag-filter"),
+  timePreset: $("#time-preset"),
+  timeFrom: $("#time-from"),
+  timeTo: $("#time-to"),
+  filteredCount: $("#filtered-count"),
+  chartKey: $("#chart-key"),
+  chartStats: $("#chart-stats"),
+  chartBody: $("#chart-body"),
+  chartEmpty: $("#chart-empty"),
+  syncStatus: $("#sync-status"),
+  modal: $("#modal"),
+  modalTitle: $("#modal-title"),
+  form: $("#note-form"),
+  noteId: $("#note-id"),
+  noteTitle: $("#note-title"),
+  noteDate: $("#note-date"),
+  noteSummary: $("#note-summary"),
+  noteTags: $("#note-tags"),
+  knownTags: $("#known-tags"),
+  noteBody: $("#note-body"),
+  metricsRows: $("#metrics-rows"),
+  noteDelete: $("#note-delete"),
+  settingsModal: $("#settings-modal"),
+  settingsForm: $("#settings-form"),
+  statTotal: $("#stat-total"),
+  statMonth: $("#stat-month"),
+  statTags: $("#stat-tags"),
+};
+
+/* ---------- Утилиты ---------- */
+function genId() {
+  if (crypto && crypto.randomUUID) return crypto.randomUUID();
+  return "id-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+}
+function todayISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function isoOf(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function fmtDate(iso) {
+  if (!iso) return "";
+  const d = new Date(iso + "T00:00:00");
+  if (isNaN(d.getTime())) return iso;
+  const months = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "нояб", "дек"];
+  return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
+}
+function fmtDateLong(iso) {
+  if (!iso) return "";
+  const d = new Date(iso + "T00:00:00");
+  if (isNaN(d.getTime())) return iso;
+  const days = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
+  const months = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+  return `${days[d.getDay()]}, ${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
+}
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function toast(msg, type = "ok", durationMs = 3500) {
+  const el = document.createElement("div");
+  el.className = "toast" + (type === "err" ? " err" : type === "ok" ? " ok" : "");
+  el.textContent = msg;
+  $("#toast-container").appendChild(el);
+  setTimeout(() => el.remove(), durationMs);
+}
+function normalizeTags(str) {
+  if (Array.isArray(str)) str = str.join(",");
+  const seen = new Set();
+  return str
+    .split(",")
+    .map((t) => t.trim().toLowerCase())
+    .filter((t) => {
+      if (!t) return false;
+      if (seen.has(t)) return false;
+      seen.add(t);
+      return true;
+    });
+}
+function fmtNum(n) {
+  if (typeof n !== "number" || !isFinite(n)) return String(n);
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+}
+
+/* ---------- Нормализация заметки ---------- */
+function normalizeValues(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const key = String(k ?? "").trim().toLowerCase();
+    if (!key) continue;
+    let num;
+    if (typeof v === "number" && isFinite(v)) num = v;
+    else {
+      const parsed = Number(String(v).trim().replace(",", "."));
+      if (isFinite(parsed) && String(v).trim() !== "") num = parsed;
+    }
+    if (num === undefined) continue;
+    out[key] = num;
+  }
+  return out;
+}
+function normalizeNote(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const title = String(raw.title ?? raw.text ?? "").trim();
+  if (!title) return null;
+  const date = typeof raw.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.date) ? raw.date : (typeof raw.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.due) ? raw.due : "");
+  return {
+    id: String(raw.id || genId()),
+    title,
+    date: date || todayISO(),
+    summary: String(raw.summary ?? "").trim(),
+    body: String(raw.body ?? raw.notes ?? "").trim(),
+    tags: normalizeTags(raw.tags ?? []),
+    values: normalizeValues(raw.values ?? raw.metrics ?? {}),
+    created: typeof raw.created === "string" && raw.created ? raw.created : todayISO(),
+    updated: typeof raw.updated === "string" && raw.updated ? raw.updated : todayISO(),
+  };
+}
+
+/* ---------- Парсинг / сериализация JSONL ---------- */
+function parseJSONL(text) {
+  const out = [];
+  const tombstonesOut = [];
+  let skipped = 0;
+  for (const line of (text || "").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const obj = JSON.parse(trimmed);
+      if (obj && obj.tombstone === true && obj.id) {
+        tombstonesOut.push({
+          id: String(obj.id),
+          deletedAt: typeof obj.deletedAt === "string" && obj.deletedAt ? obj.deletedAt : new Date().toISOString(),
+        });
+        continue;
+      }
+      const n = normalizeNote(obj);
+      if (n) out.push(n);
+      else skipped++;
+    } catch {
+      skipped++;
+    }
+  }
+  if (skipped > 0) console.warn(`Пропущено невалидных строк: ${skipped}`);
+  return { notes: out, tombstones: tombstonesOut };
+}
+function serializeJSONL(list, tombs = []) {
+  const lines = (list || []).map((n) => JSON.stringify(n));
+  for (const tomb of (tombs || [])) {
+    lines.push(JSON.stringify({ tombstone: true, id: tomb.id, deletedAt: tomb.deletedAt }));
+  }
+  return lines.length ? lines.join("\n") + "\n" : "";
+}
+
+/* ---------- localStorage ---------- */
+const LS_KEY = "notes.data";
+function saveLocalStorage() {
+  try {
+    localStorage.setItem(LS_KEY, JSON.stringify({ notes, tombstones }));
+  } catch (e) {
+    console.warn("Не удалось сохранить в localStorage", e);
+  }
+}
+function loadLocalStorage() {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (!raw) return null;
+    const arr = JSON.parse(raw);
+    if (Array.isArray(arr)) {
+      return { notes: arr.map(normalizeNote).filter(Boolean), tombstones: [] };
+    }
+    if (arr && typeof arr === "object" && Array.isArray(arr.notes)) {
+      const tombs = Array.isArray(arr.tombstones) ? arr.tombstones : [];
+      return {
+        notes: arr.notes.map(normalizeNote).filter(Boolean),
+        tombstones: tombs.filter((t) => t && t.id && t.deletedAt),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/* ---------- IndexedDB (для file handle) ---------- */
+const IDB_NAME = "notes";
+const IDB_STORE = "handles";
+function idbOpen() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(IDB_STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function idbGet(key) {
+  const db = await idbOpen();
+  return new Promise((resolve) => {
+    const tx = db.transaction(IDB_STORE, "readonly");
+    const req = tx.objectStore(IDB_STORE).get(key);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
+  });
+}
+async function idbPut(key, value) {
+  const db = await idbOpen();
+  return new Promise((resolve) => {
+    const tx = db.transaction(IDB_STORE, "readwrite");
+    tx.objectStore(IDB_STORE).put(value, key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => resolve();
+  });
+}
+
+/* ---------- Файл (File System Access API; fallback локально) ---------- */
+async function loadFileHandle() {
+  try {
+    const h = await idbGet(NOTE_SELECT_FILE_ACTIVE_KEY);
+    if (h) {
+      const perm = await h.queryPermission({ mode: "readwrite" });
+      if (perm === "granted") return h;
+      const p = await h.requestPermission({ mode: "readwrite" });
+      if (p === "granted") return h;
+    }
+  } catch (e) {
+    console.warn("Ошибка при загрузке file handle", e);
+  }
+  return null;
+}
+async function pickFile() {
+  if (!window.showOpenFilePicker) {
+    toast("Выберите файл вручную (ваш браузер не поддерживает File System Access API)", "err");
+    downloadAll();
+    return null;
+  }
+  try {
+    const [handle] = await window.showOpenFilePicker({
+      types: [{ description: "JSONL", accept: { "application/jsonl": [".jsonl"], "text/plain": [".jsonl"], "application/json": [".json"] } }],
+      multiple: false,
+    });
+    return handle;
+  } catch (e) {
+    return null;
+  }
+}
+async function readFileHandle(handle) {
+  const file = await handle.getFile();
+  return await file.text();
+}
+async function writeFileHandle(handle, content) {
+  const writable = await handle.createWritable();
+  await writable.write(content);
+  await writable.close();
+}
+
+let fileBoundToastShown = false;
+async function autoSaveFile({ silent = false } = {}) {
+  saveLocalStorage();
+  if (!fileHandle) {
+    if (!silent && !fileBoundToastShown) {
+      fileBoundToastShown = true;
+      setSyncStatus("⚠ Файл не привязан — нажмите 📁", "warn");
+      toast("Файл заметок не привязан — нажмите 📁. Изменения сохраняются только локально", "err");
+    }
+    return;
+  }
+  try {
+    await writeFileHandle(fileHandle, serializeJSONL(notes, tombstones));
+    fileBoundToastShown = false;
+    setSyncStatus("Файл сохранён", "ok");
+  } catch (e) {
+    console.warn("Не удалось сохранить файл", e);
+    setSyncStatus("Ошибка сохранения файла", "err");
+  }
+}
+function downloadAll() {
+  const blob = new Blob([serializeJSONL(notes, tombstones)], { type: "application/jsonl" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "notes.jsonl";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ---------- Настройки ---------- */
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+function saveSettings(s) {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+}
+
+/* ---------- GitHub (Contents API) ---------- */
+function setSyncStatus(text, type = "") {
+  els.syncStatus.textContent = text;
+  els.syncStatus.className = "sync-status" + (type ? " " + type : "");
+}
+async function githubGetJson(url, token) {
+  const headers = { Accept: "application/vnd.github+json", "User-Agent": "notes-app" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(url, { headers });
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message ? `GitHub API вернул ${res.status}: ${err.message}` : `GitHub API вернул ${res.status}`);
+  }
+  return await res.json();
+}
+async function githubRawFetch(repoPath, branch, path) {
+  const url = `https://raw.githubusercontent.com/${repoPath}/${branch}/${path}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`raw fetch ${res.status}`);
+  return await res.text();
+}
+async function githubPull() {
+  const s = loadSettings();
+  const filePath = s.file;
+  let content = null;
+  try {
+    content = await githubRawFetch(s.repo, s.branch, filePath);
+    setSyncStatus("Загружаю из GitHub", "ok");
+    return content;
+  } catch (rawErr) {
+    console.warn("raw fetch не удался:", rawErr);
+  }
+  if (!s.token) {
+    throw new Error("Не удалось загрузить из GitHub (репозиторий приватный? нужен PAT в ⚙)");
+  }
+  const apiUrl = `https://api.github.com/repos/${s.repo}/contents/${filePath}?ref=${encodeURIComponent(s.branch)}`;
+  const data = await githubGetJson(apiUrl, s.token);
+  if (!data) throw new Error("Файл не найден на GitHub");
+  const bin = atob(data.content.replace(/\s/g, ""));
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new TextDecoder("utf-8").decode(bytes);
+}
+async function githubPush() {
+  const s = loadSettings();
+  if (!s.token) throw new Error("Нет токена — откройте ⚙ и введите PAT");
+  const api = `https://api.github.com/repos/${s.repo}/contents/${s.file}`;
+  const headers = {
+    Authorization: `Bearer ${s.token}`,
+    Accept: "application/vnd.github+json",
+    "User-Agent": "notes-app",
+    "Content-Type": "application/json",
+  };
+  let sha = null;
+  const getUrl = `${api}?ref=${encodeURIComponent(s.branch)}`;
+  const existing = await githubGetJson(getUrl, s.token);
+  if (existing && existing.sha) sha = existing.sha;
+
+  const contentStr = serializeJSONL(notes, tombstones);
+  const bytes = new TextEncoder().encode(contentStr);
+  const contentB64 = btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
+  const body = {
+    message: "sync: обновление заметок",
+    content: contentB64,
+    branch: s.branch,
+  };
+  if (sha) body.sha = sha;
+
+  const res = await fetch(api, { method: "PUT", headers, body: JSON.stringify(body) });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message || `GitHub API вернул ${res.status}`);
+  }
+  return await res.json();
+}
+
+/* ---------- Фильтры ---------- */
+function tagCounts() {
+  const counts = new Map();
+  for (const n of notes) for (const t of n.tags) counts.set(t, (counts.get(t) || 0) + 1);
+  return counts;
+}
+function effectiveRange() {
+  const now = new Date();
+  const y = now.getFullYear(), m = now.getMonth();
+  switch (filters.preset) {
+    case "30d": {
+      const from = new Date(now); from.setDate(from.getDate() - 29);
+      return { from: isoOf(from), to: todayISO() };
+    }
+    case "month":
+      return { from: `${y}-${String(m + 1).padStart(2, "0")}-01`, to: todayISO() };
+    case "year":
+      return { from: `${y}-01-01`, to: todayISO() };
+    case "custom":
+      return { from: filters.from || "", to: filters.to || "" };
+    default:
+      return { from: "", to: "" };
+  }
+}
+function filteredNotes() {
+  const { from, to } = effectiveRange();
+  const out = [];
+  for (const n of notes) {
+    if (filters.tags.size) {
+      let ok = true;
+      for (const t of filters.tags) if (!n.tags.includes(t)) { ok = false; break; }
+      if (!ok) continue;
+    }
+    if (from && n.date < from) continue;
+    if (to && n.date > to) continue;
+    out.push(n);
+  }
+  out.sort((a, b) => (b.date < a.date ? -1 : b.date > a.date ? 1 : 0) || (String(b.updated) < String(a.updated) ? -1 : 1));
+  return out;
+}
+
+function renderFilters() {
+  const counts = tagCounts();
+  const sorted = [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0], "ru"));
+  if (!sorted.length) {
+    els.tagFilter.innerHTML = `<span class="tag-filter-empty">Пока нет тегов — добавьте заметку с тегами</span>`;
+  } else {
+    els.tagFilter.innerHTML = sorted.map(([tag, cnt]) =>
+      `<button type="button" class="tag-chip ${filters.tags.has(tag) ? "active" : ""}" data-tag="${escapeHtml(tag)}" title="Показать заметки с тегом «${escapeHtml(tag)}»">${escapeHtml(tag)} <span class="cnt">${cnt}</span></button>`
+    ).join("");
+    els.tagFilter.querySelectorAll(".tag-chip").forEach((el) => {
+      el.addEventListener("click", () => {
+        const t = el.dataset.tag;
+        if (filters.tags.has(t)) filters.tags.delete(t);
+        else filters.tags.add(t);
+        renderAll();
+      });
+    });
+  }
+  const custom = filters.preset === "custom";
+  els.timeFrom.disabled = !custom;
+  els.timeTo.disabled = !custom;
+  if (!custom) {
+    els.timeFrom.value = "";
+    els.timeTo.value = "";
+  }
+  els.timePreset.value = filters.preset;
+}
+
+/* ---------- Рендер ---------- */
+function renderStats() {
+  els.statTotal.textContent = notes.length;
+  const monthPrefix = todayISO().slice(0, 7);
+  els.statMonth.textContent = notes.filter((n) => n.date.startsWith(monthPrefix)).length;
+  const tagSet = new Set();
+  for (const n of notes) for (const t of n.tags) tagSet.add(t);
+  els.statTags.textContent = tagSet.size;
+}
+
+function metricsChips(n) {
+  const keys = Object.keys(n.values || {});
+  if (!keys.length) return "";
+  return `<div class="item-metrics">${keys.map((k) => `<span class="metric-chip">${escapeHtml(k)}: ${escapeHtml(fmtNum(n.values[k]))}</span>`).join("")}</div>`;
+}
+function tagsHtml(n) {
+  return n.tags.length ? `<div class="item-tags">${n.tags.map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join("")}</div>` : "";
+}
+
+function renderTimeline() {
+  const list = filteredNotes();
+  els.filteredCount.textContent = list.length === notes.length
+    ? `${notes.length} записей`
+    : `${list.length} из ${notes.length} записей`;
+
+  if (!list.length) {
+    els.timeline.innerHTML = `<div class="empty-state">Заметок нет. Нажмите «+ Новая заметка» или сбросьте фильтры.</div>`;
+    return;
+  }
+
+  const byMonth = new Map();
+  for (const n of list) {
+    const key = n.date.slice(0, 7);
+    if (!byMonth.has(key)) byMonth.set(key, []);
+    byMonth.get(key).push(n);
+  }
+  const months = [...byMonth.keys()].sort((a, b) => (a < b ? 1 : -1));
+  const MONTHS_RU = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+
+  let html = "";
+  for (const m of months) {
+    const [y, mo] = m.split("-").map(Number);
+    html += `<div class="month-head"><b>${MONTHS_RU[mo - 1]} ${y}</b><span>${byMonth.get(m).length}</span></div>`;
+    for (const n of byMonth.get(m)) {
+      html += `
+        <article class="timeline-item" data-id="${escapeHtml(n.id)}">
+          <div class="item-date">${escapeHtml(fmtDateLong(n.date))}</div>
+          <h3 class="item-title">${escapeHtml(n.title)}</h3>
+          ${n.summary ? `<p class="item-summary">${escapeHtml(n.summary)}</p>` : ""}
+          ${tagsHtml(n)}
+          ${metricsChips(n)}
+        </article>
+      `;
+    }
+  }
+  els.timeline.innerHTML = html;
+  els.timeline.querySelectorAll(".timeline-item").forEach((el) => {
+    el.addEventListener("click", () => openModal(el.dataset.id));
+  });
+}
+
+/* ---------- График ---------- */
+function allKeys() {
+  const set = new Set();
+  for (const n of notes) for (const k of Object.keys(n.values || {})) set.add(k);
+  return [...set].sort((a, b) => a.localeCompare(b, "ru"));
+}
+function renderChartKeyOptions() {
+  const keys = allKeys();
+  if (!keys.length) {
+    els.chartKey.innerHTML = `<option value="">— нет показателей —</option>`;
+    chartKey = "";
+    return;
+  }
+  if (!keys.includes(chartKey)) chartKey = keys[0];
+  els.chartKey.innerHTML = keys.map((k) => `<option value="${escapeHtml(k)}">${escapeHtml(k)}</option>`).join("");
+  els.chartKey.value = chartKey;
+}
+function renderChart() {
+  const keys = allKeys();
+  renderChartKeyOptions();
+  const key = els.chartKey.value;
+  if (!key) {
+    els.chartBody.innerHTML = "";
+    els.chartStats.innerHTML = "";
+    els.chartEmpty.classList.remove("hidden");
+    return;
+  }
+  const list = filteredNotes();
+  const points = list
+    .filter((n) => n.values && typeof n.values[key] === "number" && isFinite(n.values[key]))
+    .map((n) => ({ date: n.date, value: n.values[key], title: n.title }))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+
+  if (points.length === 0) {
+    els.chartBody.innerHTML = "";
+    els.chartStats.innerHTML = "";
+    els.chartEmpty.textContent = `Нет данных для ключа «${key}» в выбранном периоде`;
+    els.chartEmpty.classList.remove("hidden");
+    return;
+  }
+  els.chartEmpty.classList.add("hidden");
+
+  const vals = points.map((p) => p.value);
+  const min = Math.min(...vals), max = Math.max(...vals);
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const last = points[points.length - 1];
+  const first = points[0];
+
+  els.chartStats.innerHTML = `
+    <span>Последнее: <b>${escapeHtml(fmtNum(last.value))}</b></span>
+    <span>Min: <b>${escapeHtml(fmtNum(min))}</b></span>
+    <span>Max: <b>${escapeHtml(fmtNum(max))}</b></span>
+    <span>Среднее: <b>${escapeHtml(fmtNum(avg))}</b></span>
+    <span>Измерений: <b>${points.length}</b></span>
+  `;
+
+  const W = 560, H = 240;
+  const padL = 46, padR = 14, padT = 16, padB = 32;
+  const innerW = W - padL - padR, innerH = H - padT - padB;
+  let yMin = min, yMax = max;
+  if (yMin === yMax) { yMin -= 1; yMax += 1; }
+  const yPad = (yMax - yMin) * 0.12;
+  yMin -= yPad; yMax += yPad;
+
+  const n = points.length;
+  const xOf = (i) => n === 1 ? padL + innerW / 2 : padL + (i / (n - 1)) * innerW;
+  const yOf = (v) => padT + (1 - (v - yMin) / (yMax - yMin)) * innerH;
+
+  const gridLines = 4;
+  let gridHtml = "";
+  for (let i = 0; i <= gridLines; i++) {
+    const y = padT + (i / gridLines) * innerH;
+    const val = yMax - (i / gridLines) * (yMax - yMin);
+    gridHtml += `<line class="chart-grid" x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}"/>`;
+    gridHtml += `<text class="chart-axis" x="${padL - 6}" y="${y + 3}" text-anchor="end">${escapeHtml(fmtNum(Math.round(val * 100) / 100))}</text>`;
+  }
+
+  // X labels — показываем до 6 дат
+  const labelEvery = Math.max(1, Math.ceil(n / 6));
+  let xHtml = "";
+  for (let i = 0; i < n; i += labelEvery) {
+    const d = points[i].date;
+    const x = xOf(i);
+    const label = d.slice(5).replace("-", ".");
+    xHtml += `<text class="chart-axis" x="${x}" y="${H - 10}" text-anchor="middle">${escapeHtml(label)}</text>`;
+  }
+
+  const polyPoints = points.map((p, i) => `${xOf(i)},${yOf(p.value)}`).join(" ");
+  const areaPoints = `${padL},${padT + innerH} ${polyPoints} ${xOf(n - 1)},${padT + innerH}`;
+  const dots = points.map((p, i) =>
+    `<circle class="chart-dot" cx="${xOf(i)}" cy="${yOf(p.value)}" r="4.5"><title>${escapeHtml(p.date)} — ${escapeHtml(p.title)}: ${escapeHtml(fmtNum(p.value))}</title></circle>`
+  ).join("");
+
+  els.chartBody.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="График: ${escapeHtml(key)}">
+      <defs>
+        <linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#5b8def" stop-opacity="0.35"/>
+          <stop offset="100%" stop-color="#5b8def" stop-opacity="0.02"/>
+        </linearGradient>
+      </defs>
+      ${gridHtml}
+      ${n > 1 ? `<polygon class="chart-area" points="${areaPoints}"/>` : ""}
+      ${n > 1 ? `<polyline class="chart-line" points="${polyPoints}"/>` : ""}
+      ${dots}
+      ${xHtml}
+    </svg>
+  `;
+}
+
+function renderAll() {
+  renderStats();
+  renderFilters();
+  renderTimeline();
+  renderChart();
+}
+
+/* ---------- Модалка ---------- */
+function fillKnownTags() {
+  const tags = new Set();
+  for (const n of notes) for (const t of n.tags) tags.add(t);
+  els.knownTags.innerHTML = [...tags].map((t) => `<option value="${escapeHtml(t)}"></option>`).join("");
+}
+
+function addMetricRow(key = "", value = "") {
+  const row = document.createElement("div");
+  row.className = "metric-row";
+  row.innerHTML = `
+    <input type="text" class="metric-key" placeholder="температура" value="${escapeHtml(key)}" maxlength="60">
+    <input type="text" class="metric-val" placeholder="36.6" value="${escapeHtml(value)}" inputmode="decimal" maxlength="20">
+    <button type="button" class="icon-btn metric-remove" title="Убрать">✕</button>
+  `;
+  row.querySelector(".metric-remove").addEventListener("click", () => row.remove());
+  els.metricsRows.appendChild(row);
+}
+function readMetricsFromForm() {
+  const out = {};
+  els.metricsRows.querySelectorAll(".metric-row").forEach((row) => {
+    const k = row.querySelector(".metric-key").value.trim().toLowerCase();
+    const vRaw = row.querySelector(".metric-val").value.trim();
+    if (!k || !vRaw) return;
+    const v = Number(vRaw.replace(",", "."));
+    if (!isFinite(v)) return;
+    out[k] = v;
+  });
+  return out;
+}
+
+function openModal(id = null) {
+  if (id) {
+    const n = notes.find((x) => x.id === id);
+    if (!n) return;
+    editingId = n.id;
+    els.modalTitle.textContent = "Редактировать заметку";
+    els.noteId.value = n.id;
+    els.noteTitle.value = n.title;
+    els.noteDate.value = n.date;
+    els.noteSummary.value = n.summary;
+    els.noteTags.value = n.tags.join(", ");
+    els.noteBody.value = n.body;
+    els.metricsRows.innerHTML = "";
+    for (const [k, v] of Object.entries(n.values || {})) addMetricRow(k, fmtNum(v));
+    els.noteDelete.classList.remove("hidden");
+  } else {
+    editingId = null;
+    els.modalTitle.textContent = "Новая заметка";
+    els.noteId.value = "";
+    els.noteTitle.value = "";
+    els.noteDate.value = todayISO();
+    els.noteSummary.value = "";
+    els.noteTags.value = "";
+    els.noteBody.value = "";
+    els.metricsRows.innerHTML = "";
+    addMetricRow();
+    els.noteDelete.classList.add("hidden");
+  }
+  fillKnownTags();
+  els.modal.classList.remove("hidden");
+  setTimeout(() => els.noteTitle.focus(), 30);
+}
+function closeModal() {
+  els.modal.classList.add("hidden");
+  editingId = null;
+}
+function saveNoteFromForm() {
+  const title = els.noteTitle.value.trim();
+  if (!title) { toast("Введите заголовок", "err"); return; }
+  const date = els.noteDate.value || todayISO();
+  const summary = els.noteSummary.value.trim();
+  const tags = normalizeTags(els.noteTags.value);
+  const body = els.noteBody.value.trim();
+  const values = readMetricsFromForm();
+  const existing = editingId ? notes.find((x) => x.id === editingId) : null;
+
+  if (existing) {
+    existing.title = title;
+    existing.date = date;
+    existing.summary = summary;
+    existing.tags = tags;
+    existing.body = body;
+    existing.values = values;
+    existing.updated = new Date().toISOString();
+  } else {
+    notes.push({
+      id: genId(),
+      title,
+      date,
+      summary,
+      body,
+      tags,
+      values,
+      created: todayISO(),
+      updated: new Date().toISOString(),
+    });
+  }
+  closeModal();
+  renderAll();
+  autoSaveFile();
+  toast(existing ? "Заметка обновлена" : "Заметка добавлена");
+}
+function deleteNote(id) {
+  if (!confirm("Удалить заметку?")) return;
+  notes = notes.filter((n) => n.id !== id);
+  tombstones = [...tombstones.filter((t) => t.id !== id), { id, deletedAt: new Date().toISOString() }];
+  closeModal();
+  renderAll();
+  autoSaveFile();
+  toast("Заметка удалена");
+}
+
+/* ---------- Инициализация / загрузка ---------- */
+async function loadNotes() {
+  const handle = await loadFileHandle();
+  if (handle) {
+    try {
+      const text = await readFileHandle(handle);
+      const { notes: parsed, tombstones: parsedTombs } = parseJSONL(text);
+      notes = parsed;
+      tombstones = parsedTombs;
+      fileHandle = handle;
+      setSyncStatus(parsed.length ? "Файл загружен" : "Файл пуст", "ok");
+      return;
+    } catch (e) {
+      console.warn("Ошибка чтения файла:", e);
+    }
+  }
+  const fromLs = loadLocalStorage();
+  if (fromLs && (fromLs.notes.length || fromLs.tombstones.length)) {
+    notes = fromLs.notes;
+    tombstones = fromLs.tombstones;
+    setSyncStatus("Загружено из localStorage", "ok");
+    return;
+  }
+  notes = [];
+  tombstones = [];
+  setSyncStatus("Новый список", "");
+}
+
+function pickNewest(a, b) {
+  const ta = Date.parse(a.updated || a.created || "") || 0;
+  const tb = Date.parse(b.updated || b.created || "") || 0;
+  if (ta === tb) return a;
+  return ta > tb ? a : b;
+}
+function mergeNotes(localNotes, remoteNotes, localTombstones = [], remoteTombstones = []) {
+  const tombMap = new Map();
+  for (const t of [...localTombstones, ...remoteTombstones]) {
+    if (!t || !t.id) continue;
+    const existing = tombMap.get(t.id);
+    if (!existing || Date.parse(t.deletedAt) >= Date.parse(existing.deletedAt)) {
+      tombMap.set(t.id, { id: t.id, deletedAt: t.deletedAt });
+    }
+  }
+  const isTombstoned = (n) => {
+    const tomb = tombMap.get(n.id);
+    if (!tomb) return false;
+    const ts = Date.parse(tomb.deletedAt);
+    const tt = Date.parse(n.updated || (n.created || "")) || 0;
+    return ts >= tt;
+  };
+  const byId = new Map();
+  for (const n of localNotes) {
+    if (isTombstoned(n)) continue;
+    byId.set(n.id, n);
+  }
+  const stats = { added: 0, updated: 0, kept: 0, tombstoned: 0 };
+  for (const n of remoteNotes) {
+    if (isTombstoned(n)) { stats.tombstoned++; continue; }
+    const local = byId.get(n.id);
+    if (!local) { byId.set(n.id, n); stats.added++; continue; }
+    const winner = pickNewest(local, n);
+    if (winner === n) { byId.set(n.id, n); stats.updated++; }
+    else { byId.set(n.id, local); stats.kept++; }
+  }
+  const mergedNotes = [...byId.values()].filter((n) => !isTombstoned(n));
+  const liveIds = new Set(mergedNotes.map((n) => n.id));
+  const mergedTombstones = [...tombMap.values()].filter((t) => !liveIds.has(t.id));
+  return { notes: mergedNotes, tombstones: mergedTombstones, stats };
+}
+
+async function autoCheckRemote() {
+  try {
+    const text = await githubPull();
+    if (!text) return;
+    const localNorm = JSON.stringify(serializeJSONL(notes, tombstones).trim());
+    const remoteNorm = JSON.stringify(text.trim());
+    if (localNorm === remoteNorm) setSyncStatus("Синхронизировано ✓", "ok");
+    else setSyncStatus("Есть обновления на GitHub 🔄", "warn");
+  } catch (e) {}
+}
+
+async function syncAll() {
+  const s = loadSettings();
+  setSyncStatus("Синхронизация…", "");
+  let remoteText;
+  try {
+    remoteText = await githubPull();
+  } catch (e) {
+    setSyncStatus("Ошибка загрузки", "err");
+    toast("Не удалось загрузить из GitHub: " + e.message, "err");
+    return;
+  }
+  if (!remoteText) {
+    setSyncStatus("Ошибка загрузки", "err");
+    toast("Не удалось загрузить из GitHub", "err");
+    return;
+  }
+  const { notes: remoteNotes, tombstones: remoteTombstones } = parseJSONL(remoteText);
+  const { notes: merged, tombstones: mergedTombstones, stats } = mergeNotes(
+    notes, remoteNotes, tombstones, remoteTombstones
+  );
+  notes = merged;
+  tombstones = mergedTombstones;
+  renderAll();
+  autoSaveFile({ silent: true });
+  console.log(`merge: added=${stats.added}, updated=${stats.updated}, kept=${stats.kept}, tombstoned=${stats.tombstoned}`);
+
+  if (!s.token) {
+    downloadAll();
+    setSyncStatus("Загружено — токен не задан", "warn");
+    toast(`Загружено — новых: ${stats.added}, обновлено из облака: ${stats.updated}, локальные актуальнее: ${stats.kept}, удалённых не воскресили: ${stats.tombstoned || 0}. Токен не задан — файл скачан, сделайте коммит/push вручную`, "err", 9000);
+    return;
+  }
+  setSyncStatus("Загрузка на GitHub…", "");
+  try {
+    await githubPush();
+    setSyncStatus("Синхронизировано ✓", "ok");
+    toast(`Синхронизировано — новых: ${stats.added}, обновлено из облака: ${stats.updated}, локальные актуальнее: ${stats.kept}, удалённых не воскресили: ${stats.tombstoned || 0}`);
+  } catch (e) {
+    setSyncStatus("Ошибка отправки", "err");
+    const hint = /401/.test(e.message)
+      ? " — токен невалиден или истёк (⚙ → введите свежий PAT)"
+      : /403/.test(e.message)
+        ? " — нет прав на репозиторий (проверьте repo и scope PAT в ⚙)"
+        : /404/.test(e.message)
+          ? " — репозиторий или файл не найден (проверьте repo, branch и file в ⚙)"
+          : /422/.test(e.message)
+            ? " — проверьте ветку и путь к файлу (⚙)"
+            : /Failed to fetch|NetworkError|TypeError|Load failed/i.test(e.message)
+              ? " — нет сети или браузер заблокировал запрос (проверьте прокси/VPN)"
+              : "";
+    toast("Не удалось отправить на GitHub: " + e.message + hint + " (данные уже загружены локально)", "err", 9000);
+  }
+}
+
+/* ---------- UI ---------- */
+function isTyping() {
+  const tag = document.activeElement && document.activeElement.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+function openSettings() {
+  const s = loadSettings();
+  $("#gh-token").value = s.token;
+  $("#gh-repo").value = s.repo;
+  $("#gh-file").value = s.file;
+  $("#gh-branch").value = s.branch;
+  els.settingsModal.classList.remove("hidden");
+}
+
+function setupEvents() {
+  $("#btn-new").addEventListener("click", () => openModal(null));
+
+  $("#btn-settings").addEventListener("click", openSettings);
+  $("#btn-file").addEventListener("click", async () => {
+    const h = await pickFile();
+    if (!h) return;
+    try {
+      const text = await readFileHandle(h);
+      const { notes: parsed, tombstones: parsedTombs } = parseJSONL(text);
+      notes = parsed;
+      tombstones = parsedTombs;
+      fileHandle = h;
+      idbPut(NOTE_SELECT_FILE_ACTIVE_KEY, h);
+      renderAll();
+      autoSaveFile();
+      setSyncStatus("Файл загружен", "ok");
+      toast("Файл загружен");
+    } catch (e) {
+      toast("Ошибка чтения файла: " + e.message, "err");
+    }
+  });
+  $("#btn-sync").addEventListener("click", () => syncAll());
+
+  els.timePreset.addEventListener("change", () => {
+    filters.preset = els.timePreset.value;
+    if (filters.preset === "custom") {
+      els.timeFrom.value = filters.from;
+      els.timeTo.value = filters.to;
+    }
+    renderAll();
+  });
+  els.timeFrom.addEventListener("change", () => {
+    filters.from = els.timeFrom.value;
+    if (filters.preset !== "custom") { filters.preset = "custom"; els.timePreset.value = "custom"; }
+    renderAll();
+  });
+  els.timeTo.addEventListener("change", () => {
+    filters.to = els.timeTo.value;
+    if (filters.preset !== "custom") { filters.preset = "custom"; els.timePreset.value = "custom"; }
+    renderAll();
+  });
+  $("#filters-clear").addEventListener("click", () => {
+    filters = { tags: new Set(), preset: "all", from: "", to: "" };
+    renderAll();
+  });
+
+  els.chartKey.addEventListener("change", () => { chartKey = els.chartKey.value; renderChart(); });
+
+  // форма
+  els.form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    saveNoteFromForm();
+  });
+  $("#metric-add").addEventListener("click", () => addMetricRow());
+  $("#note-cancel").addEventListener("click", closeModal);
+  $("#modal-close").addEventListener("click", closeModal);
+  els.noteDelete.addEventListener("click", () => { if (editingId) deleteNote(editingId); });
+  els.modal.addEventListener("click", (e) => { if (e.target === els.modal) closeModal(); });
+
+  // настройки
+  $("#settings-cancel").addEventListener("click", () => els.settingsModal.classList.add("hidden"));
+  $("#settings-close").addEventListener("click", () => els.settingsModal.classList.add("hidden"));
+  $("#settings-clear-token").addEventListener("click", () => { $("#gh-token").value = ""; });
+  els.settingsForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const s = {
+      token: $("#gh-token").value.trim(),
+      repo: $("#gh-repo").value.trim() || DEFAULT_SETTINGS.repo,
+      file: $("#gh-file").value.trim() || "notes.jsonl",
+      branch: $("#gh-branch").value.trim() || "main",
+    };
+    saveSettings(s);
+    els.settingsModal.classList.add("hidden");
+    if (s.token && !localStorage.getItem(TOKEN_NOTICE_KEY)) {
+      localStorage.setItem(TOKEN_NOTICE_KEY, "1");
+      toast("⚠ Токен сохранён в localStorage браузера — он виден через DevTools → Application → Local Storage. Не вставляйте токен в чаты и не коммитьте его в git.", "err", 9000);
+    } else {
+      toast("Настройки сохранены");
+    }
+  });
+  els.settingsModal.addEventListener("click", (e) => { if (e.target === els.settingsModal) els.settingsModal.classList.add("hidden"); });
+
+  // клавиатура
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeModal();
+      els.settingsModal.classList.add("hidden");
+    }
+    if (e.key === "n" && !isTyping() && els.modal.classList.contains("hidden")) openModal(null);
+    if (e.key === "s" && !isTyping() && els.modal.classList.contains("hidden")) syncAll();
+  });
+}
+
+async function init() {
+  setupEvents();
+  await loadNotes();
+  renderAll();
+  autoCheckRemote().catch(() => {});
+}
+
+document.addEventListener("DOMContentLoaded", init);
