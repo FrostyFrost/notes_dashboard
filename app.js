@@ -15,7 +15,7 @@ const NOTE_SELECT_FILE_ACTIVE_KEY = "notes.fileHandle";
 /* ---------- Состояние ---------- */
 let notes = [];             // текущий список заметок
 let tombstones = [];        // [{id, deletedAt}]
-let filters = { tags: new Set(), preset: "all", from: "", to: "" };
+let filters = { tags: new Set(), owners: new Set(), preset: "all", from: "", to: "" };
 let editingId = null;
 let fileHandle = null;
 let chartKey = "";          // выбранный ключ графика
@@ -27,6 +27,7 @@ const $$ = (s) => Array.from(document.querySelectorAll(s));
 const els = {
   timeline: $("#timeline"),
   tagFilter: $("#tag-filter"),
+  ownerFilter: $("#owner-filter"),
   timePreset: $("#time-preset"),
   timeFrom: $("#time-from"),
   timeTo: $("#time-to"),
@@ -44,6 +45,7 @@ const els = {
   noteDate: $("#note-date"),
   noteSummary: $("#note-summary"),
   noteTags: $("#note-tags"),
+  noteOwner: $("#note-owner"),
   knownTags: $("#known-tags"),
   noteBody: $("#note-body"),
   metricsRows: $("#metrics-rows"),
@@ -128,6 +130,21 @@ function normalizeValues(raw) {
   }
   return out;
 }
+const OWNERS = ["andrey", "nastya", "shared"];
+const OWNER_LABELS = { andrey: "Андрей", nastya: "Настя", shared: "Общее" };
+function normalizeOwner(v) {
+  if (typeof v !== "string") return "shared";
+  const s = v.trim().toLowerCase();
+  if (!s) return "shared";
+  if (s.startsWith("анд") || s.startsWith("and")) return "andrey";
+  if (s.startsWith("наст") || s.startsWith("nast") || s.startsWith("настя") || s.startsWith("наталья")) return "nastya";
+  if (s.startsWith("общ") || s.startsWith("shared") || s.startsWith("gen") || s === "all") return "shared";
+  return "shared";
+}
+function ownerBadgeHtml(n) {
+  const o = OWNER_LABELS[n && n.owner] ? n.owner : "shared";
+  return `<span class="owner-badge owner-${o}">${escapeHtml(OWNER_LABELS[o])}</span>`;
+}
 function normalizeNote(raw) {
   if (!raw || typeof raw !== "object") return null;
   const title = String(raw.title ?? raw.text ?? "").trim();
@@ -140,6 +157,7 @@ function normalizeNote(raw) {
     summary: String(raw.summary ?? "").trim(),
     body: String(raw.body ?? raw.notes ?? "").trim(),
     tags: normalizeTags(raw.tags ?? []),
+    owner: normalizeOwner(raw.owner ?? raw.assignee ?? raw.who),
     values: normalizeValues(raw.values ?? raw.metrics ?? {}),
     created: typeof raw.created === "string" && raw.created ? raw.created : todayISO(),
     updated: typeof raw.updated === "string" && raw.updated ? raw.updated : todayISO(),
@@ -434,6 +452,7 @@ function filteredNotes() {
       for (const t of filters.tags) if (!n.tags.includes(t)) { ok = false; break; }
       if (!ok) continue;
     }
+    if (filters.owners.size && !filters.owners.has(n.owner)) continue;
     if (from && n.date < from) continue;
     if (to && n.date > to) continue;
     out.push(n);
@@ -442,7 +461,28 @@ function filteredNotes() {
   return out;
 }
 
+function ownerChipsHtml() {
+  const counts = new Map(OWNERS.map((o) => [o, 0]));
+  for (const n of notes) counts.set(n.owner, (counts.get(n.owner) || 0) + 1);
+  return OWNERS.map((o) => {
+    const active = filters.owners.has(o);
+    const cnt = counts.get(o) || 0;
+    return `<button type="button" class="owner-chip owner-${o} ${active ? "active" : ""}" data-owner="${o}" title="Показать: ${escapeHtml(OWNER_LABELS[o])}">${escapeHtml(OWNER_LABELS[o])} <span class="cnt">${cnt}</span></button>`;
+  }).join("");
+}
+function renderOwnerFilter() {
+  els.ownerFilter.innerHTML = ownerChipsHtml();
+  els.ownerFilter.querySelectorAll(".owner-chip").forEach((el) => {
+    el.addEventListener("click", () => {
+      const o = el.dataset.owner;
+      if (filters.owners.has(o)) filters.owners.delete(o);
+      else filters.owners.add(o);
+      renderAll();
+    });
+  });
+}
 function renderFilters() {
+  renderOwnerFilter();
   const counts = tagCounts();
   const sorted = [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0], "ru"));
   if (!sorted.length) {
@@ -517,6 +557,7 @@ function renderTimeline() {
       html += `
         <article class="timeline-item" data-id="${escapeHtml(n.id)}">
           <div class="item-date">${escapeHtml(fmtDateLong(n.date))}</div>
+          ${ownerBadgeHtml(n)}
           <h3 class="item-title">${escapeHtml(n.title)}</h3>
           ${n.summary ? `<p class="item-summary">${escapeHtml(n.summary)}</p>` : ""}
           ${tagsHtml(n)}
@@ -690,6 +731,7 @@ function openModal(id = null) {
     els.noteDate.value = n.date;
     els.noteSummary.value = n.summary;
     els.noteTags.value = n.tags.join(", ");
+    els.noteOwner.value = n.owner || "shared";
     els.noteBody.value = n.body;
     els.metricsRows.innerHTML = "";
     for (const [k, v] of Object.entries(n.values || {})) addMetricRow(k, fmtNum(v));
@@ -702,6 +744,7 @@ function openModal(id = null) {
     els.noteDate.value = todayISO();
     els.noteSummary.value = "";
     els.noteTags.value = "";
+    els.noteOwner.value = "shared";
     els.noteBody.value = "";
     els.metricsRows.innerHTML = "";
     addMetricRow();
@@ -721,6 +764,7 @@ function saveNoteFromForm() {
   const date = els.noteDate.value || todayISO();
   const summary = els.noteSummary.value.trim();
   const tags = normalizeTags(els.noteTags.value);
+  const owner = normalizeOwner(els.noteOwner.value);
   const body = els.noteBody.value.trim();
   const values = readMetricsFromForm();
   const existing = editingId ? notes.find((x) => x.id === editingId) : null;
@@ -730,6 +774,7 @@ function saveNoteFromForm() {
     existing.date = date;
     existing.summary = summary;
     existing.tags = tags;
+    existing.owner = owner;
     existing.body = body;
     existing.values = values;
     existing.updated = new Date().toISOString();
@@ -741,6 +786,7 @@ function saveNoteFromForm() {
       summary,
       body,
       tags,
+      owner,
       values,
       created: todayISO(),
       updated: new Date().toISOString(),
@@ -953,7 +999,7 @@ function setupEvents() {
     renderAll();
   });
   $("#filters-clear").addEventListener("click", () => {
-    filters = { tags: new Set(), preset: "all", from: "", to: "" };
+    filters = { tags: new Set(), owners: new Set(), preset: "all", from: "", to: "" };
     renderAll();
   });
 

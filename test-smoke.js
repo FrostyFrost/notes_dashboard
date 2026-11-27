@@ -7,11 +7,11 @@ const appJs = path.join(__dirname, "app.js");
 
 // Fixture: same shape as the sample notes (see notes_data repo).
 const fixtureNotes = [
-  { id: "demo-001", title: "Приём у терапевта", date: "2026-09-12", summary: "Осмотр", body: "", tags: ["терапевт", "общий анализ крови"], values: { температура: 37.0, пульс: 82 }, created: "2026-09-12", updated: "2026-09-12T10:20:00.000Z" },
-  { id: "demo-002", title: "Общий анализ крови", date: "2026-09-14", summary: "Гемоглобин норма", body: "", tags: ["общий анализ крови", "результаты анализов"], values: { гемоглобин: 145, пульс: 76, температура: 36.7 }, created: "2026-09-14", updated: "2026-09-14T09:00:00.000Z" },
-  { id: "demo-003", title: "Приём у кардиолога", date: "2026-10-05", summary: "ЭКГ", body: "", tags: ["кардиолог", "осмотр"], values: { пульс: 68, температура: 36.6 }, created: "2026-10-05", updated: "2026-10-05T08:30:00.000Z" },
-  { id: "demo-004", title: "Липидный профиль", date: "2026-10-20", summary: "Норма", body: "", tags: ["анализ", "липидный профиль"], values: { холестерин: 4.9 }, created: "2026-10-20", updated: "2026-10-20T11:00:00.000Z" },
-  { id: "demo-005", title: "Общий анализ крови", date: "2026-11-08", summary: "Понижен гемоглобин", body: "", tags: ["общий анализ крови", "анемия"], values: { гемоглобин: 118, пульс: 88, температура: 36.9 }, created: "2026-11-08", updated: "2026-11-08T10:45:00.000Z" },
+  { id: "demo-001", title: "Приём у терапевта", date: "2026-09-12", summary: "Осмотр", body: "", tags: ["терапевт", "общий анализ крови"], owner: "andrey", values: { температура: 37.0, пульс: 82 }, created: "2026-09-12", updated: "2026-09-12T10:20:00.000Z" },
+  { id: "demo-002", title: "Общий анализ крови", date: "2026-09-14", summary: "Гемоглобин норма", body: "", tags: ["общий анализ крови", "результаты анализов"], owner: "andrey", values: { гемоглобин: 145, пульс: 76, температура: 36.7 }, created: "2026-09-14", updated: "2026-09-14T09:00:00.000Z" },
+  { id: "demo-003", title: "Приём у кардиолога", date: "2026-10-05", summary: "ЭКГ", body: "", tags: ["кардиолог", "осмотр"], owner: "andrey", values: { пульс: 68, температура: 36.6 }, created: "2026-10-05", updated: "2026-10-05T08:30:00.000Z" },
+  { id: "demo-004", title: "Липидный профиль", date: "2026-10-20", summary: "Норма", body: "", tags: ["анализ", "липидный профиль"], owner: "shared", values: { холестерин: 4.9 }, created: "2026-10-20", updated: "2026-10-20T11:00:00.000Z" },
+  { id: "demo-005", title: "Общий анализ крови", date: "2026-11-08", summary: "Понижен гемоглобин", body: "", tags: ["общий анализ крови", "анемия"], owner: "nastya", values: { гемоглобин: 118, пульс: 88, температура: 36.9 }, created: "2026-11-08", updated: "2026-11-08T10:45:00.000Z" },
 ];
 
 function makeElStub() {
@@ -83,6 +83,8 @@ const { notes: parsed, tombstones: tombs } = api.parseJSONL(sampleJsonl);
 check("fixture parse: 5 заметок", parsed.length === 5);
 check("fixture parse: 0 tombstones", tombs.length === 0);
 check("fixture: dates normalized", parsed.every((n) => /^\d{4}-\d{2}-\d{2}$/.test(n.date)));
+check("fixture: owner normalized", parsed.every((n) => ["andrey", "nastya", "shared"].includes(n.owner)));
+check("fixture: owners assigned", parsed[0].owner === "andrey" && parsed[4].owner === "nastya" && parsed[3].owner === "shared");
 check("fixture: values coerced to numbers", parsed[0].values["температура"] === 37.0);
 
 // 2) serialize round-trip
@@ -112,6 +114,8 @@ check("normalizeValues: junk dropped", !("junk" in vals) && !("empty" in vals));
 // 6) normalizeNote edge cases
 check("normalizeNote: missing title -> null", api.normalizeNote({ date: "2026-01-01" }) === null);
 check("normalizeNote: bad date -> today", /^\d{4}-\d{2}-\d{2}$/.test(api.normalizeNote({ title: "x", date: "bad" }).date));
+check("normalizeNote: missing owner -> shared", api.normalizeNote({ title: "x" }).owner === "shared");
+check("normalizeNote: cyrillic owner -> normalized", api.normalizeNote({ title: "x", owner: "общее" }).owner === "shared" && api.normalizeNote({ title: "x", owner: "Настя" }).owner === "nastya" && api.normalizeNote({ title: "x", owner: "андрей" }).owner === "andrey");
 
 // 7) filter by tag
 const byTag = (tag) => parsed.filter((n) => n.tags.includes(tag));

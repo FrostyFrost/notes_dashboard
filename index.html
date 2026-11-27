@@ -34,6 +34,10 @@
 
   <!-- Фильтры -->
   <section class="filters card">
+    <div class="filters-owners">
+      <span class="filters-label">Кому:</span>
+      <div id="owner-filter" class="tag-filter"></div>
+    </div>
     <div class="filters-tags">
       <span class="filters-label">Теги:</span>
       <div id="tag-filter" class="tag-filter"></div>
@@ -98,6 +102,14 @@
       <label class="field">
         <span>Краткий итог</span>
         <input type="text" id="note-summary" maxlength="300" placeholder="Одна строка: что важно">
+      </label>
+      <label class="field">
+        <span>Кому</span>
+        <select id="note-owner">
+          <option value="andrey">Андрей</option>
+          <option value="nastya">Настя</option>
+          <option value="shared" selected>Общее</option>
+        </select>
       </label>
       <label class="field">
         <span>Теги</span>
