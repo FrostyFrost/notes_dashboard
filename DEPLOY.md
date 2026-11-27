@@ -21,13 +21,24 @@
 ## Шаг 1. Создать репозитории на GitHub
 
 1. Сначала **данные** (private): Создать репозиторий `notes-data`, **private**, ветка `main`.
-   Положите в него `notes.jsonl` (можно скопировать sample-notes.jsonl в корень репо как notes.jsonl)
+   Положите в него `notes.jsonl` (локальная копия sample-notes.jsonl — уже готова в `/artifacts/notes-data/`)
    и файл README.md.
 2. Затем **UI** (public, чтобы Pages отдавала публично): `notes`, ветка `main`.
 
+> Важно: `notes-data` — это отдельный репозиторий, он не должен содержаться внутри `notes`.
+> UI-папка и папка данных — соседние каталоги (или разные машины), как у Канбана:
+> `/artifacts/notes-service/` (UI) и `/artifacts/notes-data/` (данные).
+> Sample-данные живут только в `notes-data`, в UI-репо их нет.
+
 ---
 
-## Шаг 2. Залить UI в GitHub
+## Шаг 2. Залить UI и данные в GitHub
+
+```bash
+cd /path/to/notes-data
+git remote -v                    # origin -> git@github.com:FrostyFrost/notes-data.git
+git push -u origin main
+```
 
 ```bash
 cd /path/to/notes

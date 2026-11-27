@@ -9,9 +9,18 @@
 ├── index.html         — интерфейс (фильтры + хронология + график)
 ├── styles.css         — стили
 ├── app.js             — логика (CRUD, фильтры, SVG-график, синхронизация)
-├── sample-notes.jsonl — пример данных (для теста)
-└── README.md          — этот файл
+├── test-smoke.js      — тест логики (self-contained)
+├── test-render.js     — тест рендера (self-contained)
+├── README.md          — этот файл
+└── DEPLOY.md          — деплой и синхронизация
 ```
+
+**UI и данные — два отдельных репозитория** (как у Канбана):
+
+- `notes` (this repo) — интерфейс, public, хостятся на GitHub Pages
+- `notes-data` (private) — `notes.jsonl` + sample-данные для демонстрации
+
+Не дублируйте файлы данных сюда: sample-notes живёт в `notes-data`.
 
 ## Как пользоваться
 

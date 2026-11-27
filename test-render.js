@@ -1,5 +1,17 @@
-// Rendering smoke test: exercises renderAll() with DOM stubs.
+// Render smoke test: exercises renderAll() with minimal DOM stubs.
+// Self-contained: fixture data is inline.
 const fs = require("fs");
+const path = require("path");
+
+const appJs = path.join(__dirname, "app.js");
+
+const fixtureNotes = [
+  { id: "demo-001", title: "Приём у терапевта", date: "2026-09-12", summary: "Осмотр", body: "", tags: ["терапевт", "общий анализ крови"], values: { температура: 37.0, пульс: 82 }, created: "2026-09-12", updated: "2026-09-12T10:20:00.000Z" },
+  { id: "demo-002", title: "Общий анализ крови", date: "2026-09-14", summary: "Гемоглобин норма", body: "", tags: ["общий анализ крови", "результаты анализов"], values: { гемоглобин: 145, пульс: 76, температура: 36.7 }, created: "2026-09-14", updated: "2026-09-14T09:00:00.000Z" },
+  { id: "demo-003", title: "Приём у кардиолога", date: "2026-10-05", summary: "ЭКГ", body: "", tags: ["кардиолог", "осмотр"], values: { пульс: 68, температура: 36.6 }, created: "2026-10-05", updated: "2026-10-05T08:30:00.000Z" },
+  { id: "demo-004", title: "Липидный профиль", date: "2026-10-20", summary: "Норма", body: "", tags: ["анализ", "липидный профиль"], values: { холестерин: 4.9 }, created: "2026-10-20", updated: "2026-10-20T11:00:00.000Z" },
+  { id: "demo-005", title: "Общий анализ крови", date: "2026-11-08", summary: "Понижен гемоглобин", body: "", tags: ["общий анализ крови", "анемия"], values: { гемоглобин: 118, пульс: 88, температура: 36.9 }, created: "2026-11-08", updated: "2026-11-08T10:45:00.000Z" },
+];
 
 function makeElStub() {
   const el = {
@@ -32,8 +44,7 @@ global.localStorage = { getItem: () => null, setItem() {}, removeItem() {}, clea
 global.indexedDB = undefined;
 global.fetch = () => Promise.reject(new Error("no network"));
 
-const src = fs.readFileSync("/workspace/notes-service/app.js", "utf8");
-// simpler: load app.js with a wrapper that exposes internals
+const src = fs.readFileSync(appJs, "utf8");
 const wrapped = `
 "use strict";
 ${src}
@@ -43,35 +54,33 @@ const api = new Function("document", "window", "localStorage", "indexedDB", "fet
   docStub, {}, global.localStorage, undefined, global.fetch, crypto, console
 );
 
-const sample = fs.readFileSync("/workspace/notes-service/sample-notes.jsonl", "utf8")
-  .trim().split("\n").map((l) => JSON.parse(l));
-api.__setNotes(sample.map((n) => JSON.parse(JSON.stringify(n))));
+api.__setNotes(fixtureNotes.map((n) => JSON.parse(JSON.stringify(n))));
 
 let errors = [];
-// render all filters/timeline/chart with each preset
-for (const preset of ["all", "30d", "month", "year", "custom"]) {
-  api.__setFilters({ tags: new Set(), preset, from: "", to: "" });
+const run = (label, preset, tags = []) => {
+  api.__setFilters({ tags: new Set(tags), preset, from: "", to: "" });
   try {
     api.renderAll();
-    console.log("  ✓ renderAll:", preset);
+    console.log("  ✓ renderAll:", label);
   } catch (e) {
-    errors.push(`renderAll(${preset}): ${e.message}`);
+    errors.push(`renderAll(${label}): ${e.message}`);
+  }
+};
+
+for (const preset of ["all", "30d", "month", "year", "custom"]) run(preset, preset);
+run("tag=общий анализ крови", "all", ["общий анализ крови"]);
+const filtered = api.__getFiltered();
+console.log("  ✓ filtered notes (tag=общий анализ крови):", filtered.length);
+
+for (const key of ["температура", "пульс", "гемоглобин", "холестерин"]) {
+  api.__setChartKey(key);
+  try {
+    api.renderAll();
+    console.log("  ✓ renderAll with chart key=" + key);
+  } catch (e) {
+    errors.push("chart(" + key + "): " + e.message);
   }
 }
-// with tag filter
-api.__setFilters({ tags: new Set(["терапевт"]), preset: "all", from: "", to: "" });
-try { api.renderAll(); console.log("  ✓ renderAll: tag=терапевт"); } catch (e) { errors.push("tag: " + e.message); }
-
-const filtered = api.__getFiltered();
-console.log("  ✓ filtered notes (tag=терапевт):", filtered.length);
-
-// chart with numeric key
-api.__setChartKey("температура");
-try { api.renderAll(); console.log("  ✓ renderAll with chart key=температура"); } catch (e) { errors.push("chart: " + e.message); }
-
-// chart with all-same-value key
-api.__setChartKey("холестерин");
-try { api.renderAll(); console.log("  ✓ renderAll with chart key=холестерин"); } catch (e) { errors.push("chart2: " + e.message); }
 
 if (errors.length) {
   console.error("\nERRORS:");
