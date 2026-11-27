@@ -4,7 +4,7 @@
 /* ---------- Константы ---------- */
 const DEFAULT_SETTINGS = {
   token: "",
-  repo: "FrostyFrost/notes-data",
+  repo: "FrostyFrost/notes_data",
   file: "notes.jsonl",
   branch: "main",
 };

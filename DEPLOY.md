@@ -13,36 +13,36 @@
 - SSH-ключ настроен для GitHub (`ssh -T git@github.com` — приветствие)
   либо HTTPS с GitHub Personal Access Token (PAT)
 - Два репозитория:
-  - `FrostyFrost/notes` — UI (этот репозиторий) — для GitHub Pages
-  - `FrostyFrost/notes-data` — **private** — данные (`notes.jsonl`)
+  - `FrostyFrost/notes_dashboard` — UI (этот репозиторий) — для GitHub Pages
+  - `FrostyFrost/notes_data` — **private** — данные (`notes.jsonl`)
 
 ---
 
 ## Шаг 1. Создать репозитории на GitHub
 
-1. Сначала **данные** (private): Создать репозиторий `notes-data`, **private**, ветка `main`.
-   Положите в него `notes.jsonl` (локальная копия sample-notes.jsonl — уже готова в `/artifacts/notes-data/`)
+1. Сначала **данные** (private): Создать репозиторий `notes_data`, **private**, ветка `main`.
+   Положите в него `notes.jsonl` (локальная копия sample-notes.jsonl — уже готова в `/artifacts/notes_data/`)
    и файл README.md.
-2. Затем **UI** (public, чтобы Pages отдавала публично): `notes`, ветка `main`.
+2. Затем **UI** (public, чтобы Pages отдавала публично): `notes_dashboard`, ветка `main`.
 
-> Важно: `notes-data` — это отдельный репозиторий, он не должен содержаться внутри `notes`.
+> Важно: `notes_data` — это отдельный репозиторий, он не должен содержаться внутри `notes`.
 > UI-папка и папка данных — соседние каталоги (или разные машины), как у Канбана:
-> `/artifacts/notes-service/` (UI) и `/artifacts/notes-data/` (данные).
-> Sample-данные живут только в `notes-data`, в UI-репо их нет.
+> `/artifacts/notes-service/` (UI) и `/artifacts/notes_data/` (данные).
+> Sample-данные живут только в `notes_data`, в UI-репо их нет.
 
 ---
 
 ## Шаг 2. Залить UI и данные в GitHub
 
 ```bash
-cd /path/to/notes-data
-git remote -v                    # origin -> git@github.com:FrostyFrost/notes-data.git
+cd /path/to/notes_data
+git remote -v                    # origin -> git@github.com:FrostyFrost/notes_data.git
 git push -u origin main
 ```
 
 ```bash
-cd /path/to/notes
-git remote -v                    # origin -> git@github.com:FrostyFrost/notes.git
+cd /path/to/notes_dashboard
+git remote -v                    # origin -> git@github.com:FrostyFrost/notes_dashboard.git
 git status                       # должно быть чисто
 git push -u origin main
 ```
@@ -51,11 +51,11 @@ git push -u origin main
 
 ## Шаг 3. Включить GitHub Pages
 
-1. Откройте https://github.com/FrostyFrost/notes
+1. Откройте https://github.com/FrostyFrost/notes_dashboard
 2. **Settings → Pages**
 3. **Source: Deploy from a branch**
 4. **Branch: main** / **/ (root)** — сохранить
-5. Через минуту сайт будет доступен: https://FrostyFrost.github.io/notes/
+5. Через минуту сайт будет доступен: https://FrostyFrost.github.io/notes_dashboard/
 
 ---
 
@@ -64,7 +64,7 @@ git push -u origin main
 1. Откройте https://github.com/settings/tokens
 2. **Generate new token → Generate new token (classic)**
 3. Note: `notes-sync`, срок: 90 дней или больше
-4. Scope: **`repo`** — нужен, чтобы обновлять `notes.jsonl` в `FrostyFrost/notes-data` (private репозиторий)
+4. Scope: **`repo`** — нужен, чтобы обновлять `notes.jsonl` в `FrostyFrost/notes_data` (private репозиторий)
 5. Generate token → **скопируйте значение** (показывается один раз)
 
 Вставьте во вкладку ⚙ → «GitHub PAT» → «Сохранить».
@@ -75,9 +75,9 @@ git push -u origin main
 
 ## Шаг 5. Первая синхронизация
 
-1. Откройте https://FrostyFrost.github.io/notes/ в Chrome/Edge
-2. ⚙ → введите PAT и репо `FrostyFrost/notes-data` (по умолчанию уже совпадает) → Сохранить
-3. 📁 → выберите файл `notes.jsonl` (локальную копию из клонированного `notes-data`), чтобы изменения автосохранялись в файл
+1. Откройте https://FrostyFrost.github.io/notes_dashboard/ в Chrome/Edge
+2. ⚙ → введите PAT и репо `FrostyFrost/notes_data` (по умолчанию уже совпадает) → Сохранить
+3. 📁 → выберите файл `notes.jsonl` (локальную копию из клонированного `notes_data`), чтобы изменения автосохранялись в файл
 4. ☁⇄ — приложение подтянет свежие заметки из private репозитория (pull), сделает merge и отправит объединённую версию (push)
 5. Другой компьютер: тот же сайт → ☁⇄ → подхватит данные
 
@@ -86,8 +86,8 @@ git push -u origin main
 ## Шаг 6. Ручная проверка (без PAT)
 
 ```bash
-git clone git@github.com:FrostyFrost/notes-data.git
-cd notes-data
+git clone git@github.com:FrostyFrost/notes_data.git
+cd notes_data
 git pull
 # в приложении: 📁 → выбрать notes.jsonl
 # после правок: git add notes.jsonl && git commit -m "sync" && git push

@@ -5,7 +5,7 @@ const path = require("path");
 
 const appJs = path.join(__dirname, "app.js");
 
-// Fixture: same shape as the sample notes (see notes-data repo).
+// Fixture: same shape as the sample notes (see notes_data repo).
 const fixtureNotes = [
   { id: "demo-001", title: "Приём у терапевта", date: "2026-09-12", summary: "Осмотр", body: "", tags: ["терапевт", "общий анализ крови"], values: { температура: 37.0, пульс: 82 }, created: "2026-09-12", updated: "2026-09-12T10:20:00.000Z" },
   { id: "demo-002", title: "Общий анализ крови", date: "2026-09-14", summary: "Гемоглобин норма", body: "", tags: ["общий анализ крови", "результаты анализов"], values: { гемоглобин: 145, пульс: 76, температура: 36.7 }, created: "2026-09-14", updated: "2026-09-14T09:00:00.000Z" },
