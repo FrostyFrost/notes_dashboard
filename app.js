@@ -475,8 +475,8 @@ function filteredNotes() {
   const out = [];
   for (const n of notes) {
     if (filters.tags.size) {
-      let ok = true;
-      for (const t of filters.tags) if (!n.tags.includes(t)) { ok = false; break; }
+      let ok = false;
+      for (const t of filters.tags) if (n.tags.includes(t)) { ok = true; break; }
       if (!ok) continue;
     }
     if (filters.owners.size && !filters.owners.has(n.owner)) continue;

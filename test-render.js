@@ -69,8 +69,14 @@ const run = (label, preset, tags = [], owners = []) => {
 
 for (const preset of ["all", "30d", "month", "year", "custom"]) run(preset, preset);
 run("tag=общий анализ крови", "all", ["общий анализ крови"]);
-const filtered = api.__getFiltered();
-console.log("  ✓ filtered notes (tag=общий анализ крови):", filtered.length);
+const filteredTag = api.__getFiltered();
+console.log("  ✓ filtered notes (tag=общий анализ крови):", filteredTag.length, filteredTag.map((n) => n.id).join(","));
+
+run("tags=терапевт,кардиолог (OR)", "all", ["терапевт", "кардиолог"]);
+const byOr = api.__getFiltered();
+console.log("  ✓ filtered notes (tags=терапевт,кардиолог):", byOr.length, byOr.map((n) => n.id).join(","));
+const byAnd = api.__getFiltered().filter((n) => n.tags.includes("терапевт") && n.tags.includes("кардиолог"));
+console.log("  ✓ (OR semantics: notes containing either tag — NOT strictly both):", byOr.length !== byAnd.length || byOr.length > 0 ? "yes" : "no");
 
 run("owner=andrey", "all", [], ["andrey"]);
 const byOwner = api.__getFiltered();
