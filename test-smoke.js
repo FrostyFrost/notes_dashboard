@@ -127,5 +127,12 @@ const a = { id: "x", title: "A", updated: "2026-11-01T00:00:00.000Z", created: "
 const b = { id: "x", title: "B", updated: "2026-11-05T00:00:00.000Z", created: "2026-10-01" };
 check("pickNewest: newer wins", api.pickNewest(a, b) === b);
 
+// 9) attachments
+const withAtt = api.normalizeNote({ title: "X", date: "2026-11-27", attachment: { path: "attachments/a.pdf", name: "a.pdf", mime: "application/pdf", size: 1000 } });
+check("normalizeNote: attachment preserved", !!withAtt && withAtt.attachment && withAtt.attachment.path === "attachments/a.pdf" && withAtt.attachment.size === 1000);
+check("normalizeNote: invalid attachment -> null", api.normalizeNote({ title: "x", attachment: { nope: 1 } }).attachment === null);
+const roundtripAtt = api.parseJSONL(api.serializeJSONL([withAtt], []));
+check("attachment round-trip", roundtripAtt.notes[0] && roundtripAtt.notes[0].attachment && roundtripAtt.notes[0].attachment.path === "attachments/a.pdf");
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

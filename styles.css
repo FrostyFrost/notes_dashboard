@@ -169,6 +169,10 @@ select:focus, input:focus, textarea:focus { outline: none; border-color: var(--p
 .owner-chip.owner-shared.active { color: #f7c67a; border-color: rgba(245,166,35,0.45); background: rgba(245,166,35,0.12); }
 .owner-chip .cnt { opacity: 0.6; font-size: 11px; }
 
+.item-attach { margin-top: 6px; }
+.attach-link { display: inline-flex; align-items: center; gap: 6px; background: rgba(245,166,35,0.12); border: 1px solid rgba(245,166,35,0.32); color: #f7c67a; border-radius: 8px; padding: 4px 12px; font-size: 12.5px; cursor: pointer; transition: all 0.12s; }
+.attach-link:hover { background: rgba(245,166,35,0.22); border-color: rgba(245,166,35,0.55); }
+
 .empty-state { color: var(--muted); text-align: center; padding: 40px 20px; border: 1px dashed var(--border); border-radius: var(--radius); }
 
 /* Charts */

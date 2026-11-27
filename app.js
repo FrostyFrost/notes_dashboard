@@ -145,6 +145,32 @@ function ownerBadgeHtml(n) {
   const o = OWNER_LABELS[n && n.owner] ? n.owner : "shared";
   return `<span class="owner-badge owner-${o}">${escapeHtml(OWNER_LABELS[o])}</span>`;
 }
+function normalizeAttachment(a) {
+  if (!a || typeof a !== "object") return null;
+  const path = String(a.path ?? a.file ?? "").trim();
+  if (!path) return null;
+  const name = String(a.name ?? path.split("/").pop() ?? "файл").trim();
+  const mime = String(a.mime ?? "application/octet-stream").trim() || "application/octet-stream";
+  const size = Number(a.size) > 0 ? Number(a.size) : 0;
+  return { path, name, mime, size };
+}
+function fmtSize(bytes) {
+  if (!bytes) return "";
+  if (bytes >= 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + " МБ";
+  if (bytes >= 1024) return Math.round(bytes / 1024) + " КБ";
+  return bytes + " Б";
+}
+function guessMime(name) {
+  const ext = (name || "").split(".").pop().toLowerCase();
+  const map = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", txt: "text/plain", md: "text/markdown", json: "application/json", csv: "text/csv" };
+  return map[ext] || "application/octet-stream";
+}
+function attachmentHtml(n) {
+  if (!n.attachment) return "";
+  const a = n.attachment;
+  const size = a.size ? ` <span class="muted">· ${escapeHtml(fmtSize(a.size))}</span>` : "";
+  return `<div class="item-attach"><button type="button" class="attach-link" data-id="${escapeHtml(n.id)}" title="Открыть файл в новом окне">📎 ${escapeHtml(a.name)}${size}</button></div>`;
+}
 function normalizeNote(raw) {
   if (!raw || typeof raw !== "object") return null;
   const title = String(raw.title ?? raw.text ?? "").trim();
@@ -158,6 +184,7 @@ function normalizeNote(raw) {
     body: String(raw.body ?? raw.notes ?? "").trim(),
     tags: normalizeTags(raw.tags ?? []),
     owner: normalizeOwner(raw.owner ?? raw.assignee ?? raw.who),
+    attachment: normalizeAttachment(raw.attachment),
     values: normalizeValues(raw.values ?? raw.metrics ?? {}),
     created: typeof raw.created === "string" && raw.created ? raw.created : todayISO(),
     updated: typeof raw.updated === "string" && raw.updated ? raw.updated : todayISO(),
@@ -562,14 +589,58 @@ function renderTimeline() {
           ${n.summary ? `<p class="item-summary">${escapeHtml(n.summary)}</p>` : ""}
           ${tagsHtml(n)}
           ${metricsChips(n)}
+          ${attachmentHtml(n)}
         </article>
       `;
     }
   }
   els.timeline.innerHTML = html;
   els.timeline.querySelectorAll(".timeline-item").forEach((el) => {
-    el.addEventListener("click", () => openModal(el.dataset.id));
+    el.addEventListener("click", (e) => {
+      if (e.target.closest(".attach-link")) return;
+      openModal(el.dataset.id);
+    });
   });
+  els.timeline.querySelectorAll(".attach-link").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openAttachmentById(btn.dataset.id);
+    });
+  });
+}
+
+/* ---------- Вложение ---------- */
+async function openAttachmentById(id) {
+  const n = notes.find((x) => x.id === id);
+  if (!n || !n.attachment) return;
+  const s = loadSettings();
+  if (!s.token) {
+    toast("Нет GitHub PAT. Откройте ⚙ и введите токен — файл будет прочитан из private-репозитория", "err", 6000);
+    return;
+  }
+  const att = n.attachment;
+  try {
+    setSyncStatus("Чтение файла…");
+    const url = `https://api.github.com/repos/${s.repo}/contents/${att.path.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(s.branch)}`;
+    const headers = { Authorization: `Bearer ${s.token}`, Accept: "application/vnd.github.raw", "User-Agent": "notes-app" };
+    const res = await fetch(url, { headers });
+    if (!res.ok) {
+      let msg = "";
+      try { msg = (await res.json()).message || ""; } catch {}
+      throw new Error(`HTTP ${res.status}${msg ? " — " + msg : ""}`);
+    }
+    const rawBlob = await res.blob();
+    const mime = rawBlob.type || att.mime || guessMime(att.name);
+    const blob = new Blob([rawBlob], { type: mime });
+    const objectUrl = URL.createObjectURL(blob);
+    const w = window.open(objectUrl, "_blank");
+    if (!w) window.location.href = objectUrl;
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 5 * 60 * 1000);
+    setSyncStatus("");
+  } catch (e) {
+    toast("Не получилось открыть файл: " + e.message, "err", 6000);
+    setSyncStatus("");
+  }
 }
 
 /* ---------- График ---------- */
