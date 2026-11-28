@@ -20,6 +20,7 @@ let currentView = "timeline";
 
 function setView(name) {
   currentView = name;
+  document.body.dataset.view = name;
   if (els.viewTimeline) els.viewTimeline.classList.toggle("hidden", name !== "timeline");
   if (els.viewChart) els.viewChart.classList.toggle("hidden", name !== "chart");
   if (els.btnChart) els.btnChart.setAttribute("aria-pressed", name === "chart" ? "true" : "false");
@@ -1135,7 +1136,7 @@ function renderChart() {
 
   const containerW = els.chartBody.clientWidth || (window.innerWidth < 640 ? Math.min(430, Math.max(280, window.innerWidth - 32)) : 560);
   const W = Math.max(280, Math.round(containerW));
-  const H = window.innerWidth < 640 ? 300 : 240;
+  const H = window.innerWidth < 640 ? 340 : 240;
   const padL = 46, padR = 78, padT = 16, padB = 32;
   const innerW = W - padL - padR, innerH = H - padT - padB;
   const n = unionDates.length;

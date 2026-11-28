@@ -266,7 +266,10 @@ small { font-size: 12px; color: var(--muted); }
 @media (max-width: 700px) {
   main { padding-left: 10px; padding-right: 10px; }
   #view-chart { margin: 0 -10px 0; }
-  .chart-fullscreen { padding: 12px 12px 20px; border-radius: 0; border-left: none; border-right: none; }
+  .chart-fullscreen { padding: 12px 14px 20px; border-radius: 0; border-left: none; border-right: none; }
+  body[data-view="chart"] .stats-bar,
+  body[data-view="chart"] .toolbar-row,
+  body[data-view="chart"] .filters { display: none; }
   .timeline-item { width: 100%; max-width: 100%; }
   .filters { flex-direction: column; }
   .field-row { flex-direction: column; gap: 13px; }
@@ -326,4 +329,22 @@ body.no-scroll { overflow: hidden; }
 .image-viewer-actions .icon-btn { font-size: 22px; min-width: 44px; min-height: 44px; padding: 4px 10px; touch-action: manipulation; }
 @media (max-width: 700px) {
   .image-viewer-footer { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+}
+
+/* Мобильная полировка графика — крупнее, читабельнее, удобнее тапать */
+@media (max-width: 700px) {
+  .chart-title { font-size: 17px; margin-bottom: 6px; }
+  .chart-head-actions { gap: 8px; }
+  .chart-head-actions .btn { padding: 8px 12px; font-size: 13px; min-height: 36px; }
+  .chart-filter-note { font-size: 12.5px; margin-bottom: 10px; }
+  .chart-chip { font-size: 13px; padding: 8px 12px; min-height: 38px; gap: 7px; }
+  .chart-chip-dot { width: 11px; height: 11px; }
+  .chart-stats { font-size: 13px; margin: 12px 0 10px; gap: 8px; }
+  .chart-stat-chip { padding: 5px 10px; border-radius: 10px; font-size: 13px; }
+  .chart-stat-chip small { font-size: 11px; }
+  .chart-axis { font-size: 11.5px; }
+  .chart-last-value { font-size: 13.5px; }
+  .chart-extreme { font-size: 17px; stroke-width: 5px; }
+  .chart-note { font-size: 11.5px; margin-top: 8px; }
+  .chart-hover-text { font-size: 13px; line-height: 1.5; padding: 10px 12px; }
 }
