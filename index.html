@@ -18,6 +18,7 @@
     <span id="sync-status" class="sync-status" title="Статус синхронизации"></span>
   </div>
   <div class="header-right">
+    <button id="btn-chart" class="btn btn-ghost" title="График показателей">📈 График</button>
     <button id="btn-settings" class="btn btn-ghost" title="Настройки">⚙</button>
     <button id="btn-file" class="btn btn-ghost" title="Загрузить файл заметок">📁</button>
     <button id="btn-sync" class="btn btn-primary" title="Синхронизировать с GitHub (pull + push)">☁⇄</button>
@@ -62,29 +63,33 @@
     </div>
   </section>
 
-  <div class="layout">
+  <section id="view-timeline" class="view">
     <!-- Хронология -->
     <section id="timeline-section">
       <div id="timeline"></div>
     </section>
+  </section>
 
-    <!-- Графики -->
-    <aside class="charts-col">
-      <div class="card chart-card">
-        <div class="chart-head">
-          <h2 class="chart-title">📈 График показателей</h2>
+  <section id="view-chart" class="view hidden">
+    <!-- График на отдельной вкладке -->
+    <div class="card chart-card chart-fullscreen">
+      <div class="chart-head">
+        <h2 class="chart-title">📈 График показателей</h2>
+        <div class="chart-head-actions">
           <button id="chart-clear" class="btn btn-ghost btn-sm" hidden>Очистить</button>
+          <button id="chart-close" class="btn btn-ghost btn-sm" title="Вернуться к хронологии">← Лента</button>
         </div>
-        <div id="chart-keys" class="chart-keys" role="group" aria-label="Показатели на графике"></div>
-        <div id="chart-stats" class="chart-stats"></div>
-        <div id="chart-body" class="chart-body"></div>
-        <div id="chart-tooltip" class="chart-tooltip hidden" role="presentation"></div>
-        <div id="chart-hover-text" class="chart-hover-text hidden" role="status" aria-live="polite"></div>
-        <p id="chart-note" class="chart-note muted"></p>
-        <p id="chart-empty" class="muted hidden">Нет данных для графика (добавьте метрики в заметки, например «температура»: 36.6)</p>
       </div>
-    </aside>
-  </div>
+      <p id="chart-filter-note" class="chart-filter-note muted"></p>
+      <div id="chart-keys" class="chart-keys" role="group" aria-label="Показатели на графике"></div>
+      <div id="chart-stats" class="chart-stats"></div>
+      <div id="chart-body" class="chart-body"></div>
+      <div id="chart-tooltip" class="chart-tooltip hidden" role="presentation"></div>
+      <div id="chart-hover-text" class="chart-hover-text hidden" role="status" aria-live="polite"></div>
+      <p id="chart-note" class="chart-note muted"></p>
+      <p id="chart-empty" class="muted hidden">Нет данных для графика (добавьте метрики в заметки, например «температура»: 36.6)</p>
+    </div>
+  </section>
 </main>
 
 <!-- Модалка заметки -->

@@ -16,6 +16,33 @@ const NOTE_SELECT_FILE_ACTIVE_KEY = "notes.fileHandle";
 let notes = [];             // текущий список заметок
 let tombstones = [];        // [{id, deletedAt}]
 let filters = { tags: new Set(), owners: new Set(), preset: "all", from: "", to: "" };
+let currentView = "timeline";
+
+function setView(name) {
+  currentView = name;
+  if (els.viewTimeline) els.viewTimeline.classList.toggle("hidden", name !== "timeline");
+  if (els.viewChart) els.viewChart.classList.toggle("hidden", name !== "chart");
+  if (els.btnChart) els.btnChart.setAttribute("aria-pressed", name === "chart" ? "true" : "false");
+  if (name === "chart") renderChart();
+}
+
+function filterSummaryText() {
+  const parts = [];
+  if (filters.owners.size) parts.push("владелец: " + [...filters.owners].join(", "));
+  else parts.push("все владельцы");
+  if (filters.tags.size) parts.push("теги: " + [...filters.tags].join(", "));
+  else parts.push("все теги");
+  const preset = filters.preset || "all";
+  if (preset === "all") parts.push("всё время");
+  else if (preset === "30d") parts.push("последние 30 дней");
+  else if (preset === "month") parts.push("этот месяц");
+  else if (preset === "year") parts.push("этот год");
+  else if (preset === "custom") {
+    const from = filters.from || "…", to = filters.to || "…";
+    parts.push("период " + from + " — " + to);
+  }
+  return "По фильтрам: " + parts.join(" · ");
+}
 let editingId = null;
 let fileHandle = null;
 /* График: множественные показатели */
@@ -44,6 +71,11 @@ const els = {
   chartHoverText: $("#chart-hover-text"),
   chartClearBtn: $("#chart-clear"),
   chartEmpty: $("#chart-empty"),
+  chartFilterNote: $("#chart-filter-note"),
+  chartClose: $("#chart-close"),
+  btnChart: $("#btn-chart"),
+  viewTimeline: $("#view-timeline"),
+  viewChart: $("#view-chart"),
   syncStatus: $("#sync-status"),
   modal: $("#modal"),
   modalTitle: $("#modal-title"),
@@ -1054,6 +1086,7 @@ function hideChartTooltip() {
 
 function renderChart() {
   renderChartChips();
+  if (els.chartFilterNote) els.chartFilterNote.textContent = filterSummaryText();
   if (els.chartClearBtn) els.chartClearBtn.hidden = chartSelected.size === 0;
   hideChartTooltip();
   if (els.chartHoverText) {
@@ -1100,7 +1133,9 @@ function renderChart() {
     return `<span class="chart-stat-chip"><i style="background:${s.color}"></i>${escapeHtml(s.key)}: <b>${escapeHtml(fmtNum(last.value))}</b></span>`;
   }).join("") + `<span class="chart-stat-dim">измерений: ${totalPts}</span>`;
 
-  const W = 560, H = 240;
+  const containerW = els.chartBody.clientWidth || (window.innerWidth < 640 ? Math.min(430, Math.max(280, window.innerWidth - 32)) : 560);
+  const W = Math.max(280, Math.round(containerW));
+  const H = window.innerWidth < 640 ? 300 : 240;
   const padL = 46, padR = 78, padT = 16, padB = 32;
   const innerW = W - padL - padR, innerH = H - padT - padB;
   const n = unionDates.length;
@@ -1665,6 +1700,20 @@ function setupEvents() {
   $("#filters-clear").addEventListener("click", () => {
     filters = { tags: new Set(), owners: new Set(), preset: "all", from: "", to: "" };
     renderAll();
+  });
+
+  // кнопка в шапке — отдельная вкладка графика
+  if (els.btnChart) {
+    els.btnChart.addEventListener("click", () => setView("chart"));
+  }
+  if (els.chartClose) {
+    els.chartClose.addEventListener("click", () => setView("timeline"));
+  }
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    if (currentView !== "chart") return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => renderChart(), 160);
   });
 
   // очистка выбора показателей графика
