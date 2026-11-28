@@ -86,7 +86,7 @@
 - В модалке заметки тоже показывается превью.
 - В поле `attachment` можно добавить превью (необязательно):
   `"preview": {"path": "attachments/<stem>-1.png", "name": "<stem>-1.png", "mime": "image/png", "size": 12345}`
-- Файлы (PDF и их карточки-превью) добавляются git'ом в `attachments/` и коммитятся вместе с `notes.jsonl` — превью генерируются из PDF: `pdftoppm -png -r 110 -f 1 -l 1 input.pdf attachments/<stem>`.
+- Файлы (PDF и их карточки-превью) добавляются git'ом в `attachments/` и коммитятся вместе с `notes.jsonl`. Превью генерируются скриптом `scripts/make-preview.sh` — он создаёт `attachments/<stem>-<page>.png` (имя PDF без расширения + страница, без точки и «p») и печатает JSON-сниппет для поля `preview`.
 - Приложение зависит от PAT для чтения файла — без токена превью не загрузится.
 
 ## Синхронизация
