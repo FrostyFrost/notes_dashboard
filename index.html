@@ -91,6 +91,7 @@
       <h2 id="modal-title">Новая заметка</h2>
       <button id="modal-close" class="icon-btn" aria-label="Закрыть">✕</button>
     </div>
+    <div id="modal-preview" class="modal-preview hidden"><img id="modal-preview-img" alt="Предпросмотр вложения"></div>
     <form id="note-form">
       <input type="hidden" id="note-id">
       <div class="field-row">
@@ -188,7 +189,6 @@
   <div id="file-viewer-body" class="file-viewer-body"></div>
   <div class="file-viewer-footer">
     <button id="file-viewer-download" class="btn btn-primary">Скачать</button>
-    <button id="file-viewer-open" class="btn btn-ghost hidden">Открыть в новой вкладке</button>
     <span class="muted file-viewer-hint" id="file-viewer-hint"></span>
   </div>
 </div>

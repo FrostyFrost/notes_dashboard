@@ -145,6 +145,15 @@ function ownerBadgeHtml(n) {
   const o = OWNER_LABELS[n && n.owner] ? n.owner : "shared";
   return `<span class="owner-badge owner-${o}">${escapeHtml(OWNER_LABELS[o])}</span>`;
 }
+function normalizePreview(p) {
+  if (!p || typeof p !== "object") return null;
+  const path = String(p.path ?? "").trim();
+  if (!path) return null;
+  const name = String(p.name ?? path.split("/").pop() ?? "preview.png").trim();
+  const mime = String(p.mime ?? "image/png").trim() || "image/png";
+  const size = Number(p.size) > 0 ? Number(p.size) : 0;
+  return { path, name, mime, size };
+}
 function normalizeAttachment(a) {
   if (!a || typeof a !== "object") return null;
   const path = String(a.path ?? a.file ?? "").trim();
@@ -152,7 +161,10 @@ function normalizeAttachment(a) {
   const name = String(a.name ?? path.split("/").pop() ?? "файл").trim();
   const mime = String(a.mime ?? "application/octet-stream").trim() || "application/octet-stream";
   const size = Number(a.size) > 0 ? Number(a.size) : 0;
-  return { path, name, mime, size };
+  const preview = normalizePreview(a.preview);
+  const out = { path, name, mime, size };
+  if (preview) out.preview = preview;
+  return out;
 }
 function fmtSize(bytes) {
   if (!bytes) return "";
@@ -169,7 +181,10 @@ function attachmentHtml(n) {
   if (!n.attachment) return "";
   const a = n.attachment;
   const size = a.size ? ` <span class="muted">· ${escapeHtml(fmtSize(a.size))}</span>` : "";
-  return `<div class="item-attach"><button type="button" class="attach-link" data-id="${escapeHtml(n.id)}" title="Открыть файл">📎 ${escapeHtml(a.name)}${size}</button></div>`;
+  const preview = a.preview
+    ? `<div class="card-preview" data-id="${escapeHtml(n.id)}" title="Открыть файл"><img class="card-preview-img" alt="${escapeHtml(a.name)}" hidden></div>`
+    : "";
+  return `<div class="item-attach"><button type="button" class="attach-link" data-id="${escapeHtml(n.id)}" title="Открыть файл">📎 ${escapeHtml(a.name)}${size}</button>${preview}</div>`;
 }
 function normalizeNote(raw) {
   if (!raw || typeof raw !== "object") return null;
@@ -607,56 +622,87 @@ function renderTimeline() {
       openAttachmentById(btn.dataset.id);
     });
   });
+  els.timeline.querySelectorAll(".card-preview").forEach((el) => {
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openAttachmentById(el.dataset.id);
+    });
+  });
+  loadCardPreviews().catch(() => {});
 }
 
 /* ---------- Просмотр файла (оверлей прямо в приложении) ---------- */
-let viewerState = null; // { url, name, blob, mime }
+const previewCache = new Map(); // preview path -> objectUrl (живёт сессионно)
 
 function isIOS() {
   return /iPhone|iPad|iPod/.test(navigator.userAgent || "");
 }
 
+async function fetchRepoFile(att) {
+  const s = loadSettings();
+  const url = `https://api.github.com/repos/${s.repo}/contents/${att.path.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(s.branch)}`;
+  const headers = { Authorization: `Bearer ${s.token}`, Accept: "application/vnd.github.raw", "User-Agent": "notes-app" };
+  const res = await fetch(url, { headers });
+  if (!res.ok) {
+    let msg = "";
+    try { msg = (await res.json()).message || ""; } catch {}
+    const hint = res.status === 404
+      ? ` — проверьте, что файл запушен в репозиторий ${s.repo} (ветка ${s.branch}) и что PAT даёт доступ к этому private-репо`
+      : res.status === 401 ? " — PAT недействителен или истёк"
+      : res.status === 403 ? " — PAT не имеет прав (нужен classic token с scope repo)"
+      : "";
+    throw new Error(`HTTP ${res.status}${msg ? " — " + msg : ""}${hint}`);
+  }
+  return res.blob();
+}
+
+async function ensurePreviewUrl(att) {
+  const p = att && att.preview;
+  if (!p) return null;
+  if (previewCache.has(p.path)) return previewCache.get(p.path);
+  const blob = await fetchRepoFile({ path: p.path });
+  const objectUrl = URL.createObjectURL(blob);
+  previewCache.set(p.path, objectUrl);
+  return objectUrl;
+}
+
+let viewerState = null; // { url, name, blob, mime, previewUrl }
+
 function closeFileViewer() {
   const viewer = $("#file-viewer");
   if (!viewer) return;
   viewer.classList.add("hidden");
-  if (viewerState) { URL.revokeObjectURL(viewerState.url); viewerState = null; }
+  if (viewerState) {
+    URL.revokeObjectURL(viewerState.url); // отменяем только свой blob; превью — в кэше
+    viewerState = null;
+  }
   const body = $("#file-viewer-body");
   if (body) body.innerHTML = "";
 }
 
-function openFileViewer(att, blob, mime) {
+function openFileViewer(att, blob, mime, previewUrl) {
   const fileName = (att && att.name) || "file";
   closeFileViewer();
   const url = URL.createObjectURL(blob);
-  viewerState = { url, name: fileName, blob, mime };
+  viewerState = { url, name: fileName, blob, mime, previewUrl: previewUrl || null };
   $("#file-viewer-title").textContent = fileName;
   const body = $("#file-viewer-body");
   body.innerHTML = "";
-  const isImg = (mime || "").startsWith("image/");
-  const isPdf = mime === "application/pdf" || fileName.toLowerCase().endsWith(".pdf");
-  const openBtn = $("#file-viewer-open");
   const hint = $("#file-viewer-hint");
-  if (isImg) {
+  const showAsImage = previewUrl || (mime || "").startsWith("image/");
+  if (showAsImage) {
     const img = new Image();
-    img.src = url;
+    img.src = previewUrl || url;
     img.alt = fileName;
     img.className = "file-viewer-img";
+    img.onerror = () => {
+      body.innerHTML = `<div class="file-viewer-note"><div class="icon">📄</div><p class="muted">Не удалось отобразить файл.<br>Используйте кнопку «Скачать».</p></div>`;
+    };
     body.appendChild(img);
     hint.textContent = "";
-    openBtn.classList.add("hidden");
-  } else if (isPdf && !isIOS()) {
-    const iframe = document.createElement("iframe");
-    iframe.src = url;
-    iframe.className = "file-viewer-pdf";
-    iframe.title = fileName;
-    body.appendChild(iframe);
-    hint.textContent = "";
-    openBtn.classList.remove("hidden");
   } else {
-    body.innerHTML = `<div class="file-viewer-note"><div class="icon">📄</div><p class="muted">Встроенный предпросмотр недоступен для этого формата.<br>Используйте кнопку «Скачать».</p></div>`;
+    body.innerHTML = `<div class="file-viewer-note"><div class="icon">📄</div><p class="muted">Предпросмотр недоступен для этого формата.<br>Используйте кнопку «Скачать».</p></div>`;
     hint.textContent = isIOS() ? "iOS: «Скачать» откроет share-панель (Files / AirDrop)" : "";
-    openBtn.classList.add("hidden");
   }
   $("#file-viewer").classList.remove("hidden");
 }
@@ -692,28 +738,41 @@ async function openAttachmentById(id) {
   const att = n.attachment;
   try {
     setSyncStatus("Чтение файла…");
-    const url = `https://api.github.com/repos/${s.repo}/contents/${att.path.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(s.branch)}`;
-    const headers = { Authorization: `Bearer ${s.token}`, Accept: "application/vnd.github.raw", "User-Agent": "notes-app" };
-    const res = await fetch(url, { headers });
-    if (!res.ok) {
-      let msg = "";
-      try { msg = (await res.json()).message || ""; } catch {}
-      const hint = res.status === 404
-        ? ` — проверьте, что файл запушен в репозиторий ${s.repo} (ветка ${s.branch}) и что PAT даёт доступ к этому private-репо`
-        : res.status === 401 ? " — PAT недействителен или истёк"
-        : res.status === 403 ? " — PAT не имеет прав (нужен classic token с scope repo)"
-        : "";
-      throw new Error(`HTTP ${res.status}${msg ? " — " + msg : ""}${hint}`);
-    }
-    const rawBlob = await res.blob();
+    const rawBlob = await fetchRepoFile(att);
     const mime = rawBlob.type || att.mime || guessMime(att.name);
     const blob = new Blob([rawBlob], { type: mime });
+    // Параллельно подтягиваем картинку-предпросмотр, если есть
+    let previewUrl = null;
+    if (att.preview) {
+      try { previewUrl = await ensurePreviewUrl(att); } catch { previewUrl = null; }
+    }
     setSyncStatus("");
-    openFileViewer(att, blob, mime);
+    openFileViewer(att, blob, mime, previewUrl);
   } catch (e) {
     toast("Не получилось открыть файл: " + e.message, "err", 6000);
     setSyncStatus("");
   }
+}
+
+async function loadCardPreviews() {
+  const previewEls = els.timeline.querySelectorAll(".card-preview[data-id]");
+  if (!previewEls.length) return;
+  const s = loadSettings();
+  if (!s.token) { previewEls.forEach((el) => el.remove()); return; }
+  await Promise.all([...previewEls].map(async (el) => {
+    const n = notes.find((x) => x.id === el.dataset.id);
+    if (!n || !n.attachment || !n.attachment.preview) { el.remove(); return; }
+    const img = el.querySelector(".card-preview-img");
+    if (previewCache.has(n.attachment.preview.path)) {
+      img.src = previewCache.get(n.attachment.preview.path);
+      img.hidden = false;
+      return;
+    }
+    try {
+      const url = await ensurePreviewUrl(n.attachment);
+      if (url) { img.src = url; img.hidden = false; } else el.remove();
+    } catch { el.remove(); }
+  }));
 }
 
 /* ---------- График ---------- */
@@ -895,8 +954,35 @@ function openModal(id = null) {
     els.noteDelete.classList.add("hidden");
   }
   fillKnownTags();
+  fillModalPreview(id).catch(() => {});
   els.modal.classList.remove("hidden");
   setTimeout(() => els.noteTitle.focus(), 30);
+}
+
+async function fillModalPreview(id) {
+  const strip = $("#modal-preview");
+  const img = $("#modal-preview-img");
+  const n = id ? notes.find((x) => x.id === id) : null;
+  if (!n || !n.attachment || !n.attachment.preview) {
+    strip.classList.add("hidden");
+    return;
+  }
+  const cached = previewCache.get(n.attachment.preview.path);
+  if (cached) {
+    img.src = cached;
+    strip.classList.remove("hidden");
+    return;
+  }
+  strip.classList.add("hidden");
+  try {
+    const url = await ensurePreviewUrl(n.attachment);
+    if (url) {
+      img.src = url;
+      strip.classList.remove("hidden");
+    }
+  } catch {
+    strip.classList.add("hidden");
+  }
 }
 function closeModal() {
   els.modal.classList.add("hidden");
@@ -1186,7 +1272,6 @@ function setupEvents() {
   // просмотр файла
   $("#file-viewer-close").addEventListener("click", closeFileViewer);
   $("#file-viewer-download").addEventListener("click", downloadViewerFile);
-  $("#file-viewer-open").addEventListener("click", () => { if (viewerState) window.open(viewerState.url, "_blank"); });
   $("#file-viewer").addEventListener("click", (e) => { if (e.target.id === "file-viewer") closeFileViewer(); });
 
   // клавиатура
