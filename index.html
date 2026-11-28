@@ -71,13 +71,12 @@
     <!-- Графики -->
     <aside class="charts-col">
       <div class="card chart-card">
-        <h2 class="chart-title">📈 График показателя</h2>
-        <label class="field">
-          <span>Ключ</span>
-          <select id="chart-key"></select>
-        </label>
+        <h2 class="chart-title">📈 График показателей</h2>
+        <div id="chart-keys" class="chart-keys" role="group" aria-label="Показатели на графике"></div>
         <div id="chart-stats" class="chart-stats"></div>
         <div id="chart-body" class="chart-body"></div>
+        <div id="chart-tooltip" class="chart-tooltip hidden" role="presentation"></div>
+        <p id="chart-note" class="chart-note muted"></p>
         <p id="chart-empty" class="muted hidden">Нет данных для графика (добавьте метрики в заметки, например «температура»: 36.6)</p>
       </div>
     </aside>

@@ -18,7 +18,12 @@ let tombstones = [];        // [{id, deletedAt}]
 let filters = { tags: new Set(), owners: new Set(), preset: "all", from: "", to: "" };
 let editingId = null;
 let fileHandle = null;
-let chartKey = "";          // выбранный ключ графика
+/* График: множественные показатели */
+const CHART_PALETTE = ["#5b8def", "#f5a524", "#34d399", "#a78bfa", "#f472b6", "#22d3ee", "#fb923c", "#a3e635", "#f87171", "#facc15", "#2dd4bf", "#e879f9"];
+let chartSelected = new Set();  // выбранные ключи графика
+let chartSelectedReady = false; // false до первого рендера (тогда выбираются ключи с >= 2 точками)
+let chartHoverState = null;     // метаданные для hover-тултипа
+let chartLastX = null;          // x-позиция кросс-линии по событию
 
 /* ---------- DOM ---------- */
 const $ = (s) => document.querySelector(s);
@@ -32,9 +37,11 @@ const els = {
   timeFrom: $("#time-from"),
   timeTo: $("#time-to"),
   filteredCount: $("#filtered-count"),
-  chartKey: $("#chart-key"),
+  chartKeys: $("#chart-keys"),
   chartStats: $("#chart-stats"),
   chartBody: $("#chart-body"),
+  chartTooltip: $("#chart-tooltip"),
+  chartNote: $("#chart-note"),
   chartEmpty: $("#chart-empty"),
   syncStatus: $("#sync-status"),
   modal: $("#modal"),
@@ -1008,108 +1015,200 @@ function allKeys() {
   for (const n of notes) for (const k of Object.keys(n.values || {})) set.add(k);
   return [...set].sort((a, b) => a.localeCompare(b, "ru"));
 }
-function renderChartKeyOptions() {
+function chartColorFor(key) {
+  const keys = allKeys();
+  const idx = keys.indexOf(key);
+  return CHART_PALETTE[(idx < 0 ? 0 : idx) % CHART_PALETTE.length];
+}
+
+function renderChartChips() {
   const keys = allKeys();
   if (!keys.length) {
-    els.chartKey.innerHTML = `<option value="">— нет показателей —</option>`;
-    chartKey = "";
+    els.chartKeys.innerHTML = `<span class="muted">Нет показателей — добавьте метрики в заметки</span>`;
+    chartSelectedReady = true;
+    chartSelected = new Set();
     return;
   }
-  if (!keys.includes(chartKey)) chartKey = keys[0];
-  els.chartKey.innerHTML = keys.map((k) => `<option value="${escapeHtml(k)}">${escapeHtml(k)}</option>`).join("");
-  els.chartKey.value = chartKey;
+  // отбросить ключи, исчезнувшие из данных
+  for (const k of [...chartSelected]) if (!keys.includes(k)) chartSelected.delete(k);
+  if (!chartSelectedReady) {
+    // первый рендер: переключаем показатели с минимум двумя точками
+    const counts = {};
+    for (const n of notes) for (const k of Object.keys(n.values || {})) {
+      if (typeof n.values[k] === "number" && isFinite(n.values[k])) counts[k] = (counts[k] || 0) + 1;
+    }
+    chartSelected = new Set(keys.filter((k) => (counts[k] || 0) >= 2));
+    chartSelectedReady = true;
+  }
+  els.chartKeys.innerHTML = keys.map((k) => {
+    const active = chartSelected.has(k);
+    const color = chartColorFor(k);
+    const count = notes.filter((n) => n.values && typeof n.values[k] === "number" && isFinite(n.values[k])).length;
+    return `<button type="button" class="chart-chip ${active ? "active" : ""}" data-key="${escapeHtml(k)}" aria-pressed="${active}" style="--chip-color:${color}" ${count < 1 ? 'disabled' : ''} title="${escapeHtml(k)}: ${count} измер."><span class="chart-chip-dot"></span>${escapeHtml(k)}</button>`;
+  }).join("");
 }
-function renderChart() {
-  const keys = allKeys();
-  renderChartKeyOptions();
-  const key = els.chartKey.value;
-  if (!key) {
-    els.chartBody.innerHTML = "";
-    els.chartStats.innerHTML = "";
-    els.chartEmpty.classList.remove("hidden");
-    return;
-  }
-  const list = filteredNotes();
-  const points = list
-    .filter((n) => n.values && typeof n.values[key] === "number" && isFinite(n.values[key]))
-    .map((n) => ({ date: n.date, value: n.values[key], title: n.title }))
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
-  if (points.length === 0) {
+function hideChartTooltip() {
+  if (!els.chartTooltip) return;
+  els.chartTooltip.classList.add("hidden");
+  const svg = els.chartBody ? els.chartBody.querySelector("svg") : null;
+  if (svg) {
+    svg.querySelectorAll(".chart-dot.active").forEach((d) => d.classList.remove("active"));
+    const cross = svg.querySelector("#chart-crosshair");
+    if (cross) cross.setAttribute("visibility", "hidden");
+  }
+}
+
+function renderChart() {
+  renderChartChips();
+  hideChartTooltip();
+  const list = filteredNotes();
+
+  const series = [];
+  for (const key of chartSelected) {
+    const pts = list
+      .filter((n) => n.values && typeof n.values[key] === "number" && isFinite(n.values[key]) && n.date)
+      .map((n) => ({ date: n.date, value: n.values[key], title: n.title }))
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    if (pts.length) series.push({ key, pts, color: chartColorFor(key) });
+  }
+
+  const dateSet = new Set();
+  for (const s of series) for (const p of s.pts) dateSet.add(p.date);
+  const unionDates = [...dateSet].sort();
+
+  if (!series.length) {
     els.chartBody.innerHTML = "";
     els.chartStats.innerHTML = "";
-    els.chartEmpty.textContent = `Нет данных для ключа «${key}» в выбранном периоде`;
+    els.chartNote.textContent = "";
     els.chartEmpty.classList.remove("hidden");
+    els.chartEmpty.textContent = chartSelected.size
+      ? "Нет данных для выбранных показателей в выбранном периоде"
+      : "Выберите показатели в списке выше";
+    chartHoverState = null;
     return;
   }
+
   els.chartEmpty.classList.add("hidden");
 
-  const vals = points.map((p) => p.value);
-  const min = Math.min(...vals), max = Math.max(...vals);
-  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-  const last = points[points.length - 1];
-  const first = points[0];
-
-  els.chartStats.innerHTML = `
-    <span>Последнее: <b>${escapeHtml(fmtNum(last.value))}</b></span>
-    <span>Min: <b>${escapeHtml(fmtNum(min))}</b></span>
-    <span>Max: <b>${escapeHtml(fmtNum(max))}</b></span>
-    <span>Среднее: <b>${escapeHtml(fmtNum(avg))}</b></span>
-    <span>Измерений: <b>${points.length}</b></span>
-  `;
+  // per-metric stats
+  const totalPts = series.reduce((a, s) => a + s.pts.length, 0);
+  els.chartStats.innerHTML = series.map((s) => {
+    const vals = s.pts.map((p) => p.value);
+    const min = Math.min(...vals), max = Math.max(...vals);
+    const last = s.pts[s.pts.length - 1];
+    const range = min === max ? fmtNum(last.value) : `${fmtNum(min)}…${fmtNum(max)}`;
+    return `<span class="chart-stat-chip"><i style="background:${s.color}"></i>${escapeHtml(s.key)}: <b>${escapeHtml(fmtNum(last.value))}</b> <small>(${range})</small></span>`;
+  }).join("") + `<span class="chart-stat-dim">измерений: ${totalPts}</span>`;
 
   const W = 560, H = 240;
   const padL = 46, padR = 14, padT = 16, padB = 32;
   const innerW = W - padL - padR, innerH = H - padT - padB;
-  let yMin = min, yMax = max;
-  if (yMin === yMax) { yMin -= 1; yMax += 1; }
-  const yPad = (yMax - yMin) * 0.12;
-  yMin -= yPad; yMax += yPad;
-
-  const n = points.length;
+  const n = unionDates.length;
   const xOf = (i) => n === 1 ? padL + innerW / 2 : padL + (i / (n - 1)) * innerW;
-  const yOf = (v) => padT + (1 - (v - yMin) / (yMax - yMin)) * innerH;
+  const dateIndex = new Map(unionDates.map((d, i) => [d, i]));
 
+  const metricNorm = series.map((s) => {
+    const vals = s.pts.map((p) => p.value);
+    const rawMin = Math.min(...vals), rawMax = Math.max(...vals);
+    let yMin = rawMin, yMax = rawMax;
+    if (yMin === yMax) { yMin -= 1; yMax += 1; }
+    const pad = (yMax - yMin) * 0.12;
+    const norm = { ...s, yMin: yMin - pad, yMax: yMax + pad, rawMin, rawMax };
+    norm.yOf = (v) => padT + (1 - (v - norm.yMin) / (norm.yMax - norm.yMin)) * innerH;
+    return norm;
+  });
+
+  // grid (normalized 0-100%)
   const gridLines = 4;
   let gridHtml = "";
   for (let i = 0; i <= gridLines; i++) {
     const y = padT + (i / gridLines) * innerH;
-    const val = yMax - (i / gridLines) * (yMax - yMin);
+    const pct = 100 - (i / gridLines) * 100;
     gridHtml += `<line class="chart-grid" x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}"/>`;
-    gridHtml += `<text class="chart-axis" x="${padL - 6}" y="${y + 3}" text-anchor="end">${escapeHtml(fmtNum(Math.round(val * 100) / 100))}</text>`;
+    gridHtml += `<text class="chart-axis" x="${padL - 6}" y="${y + 3}" text-anchor="end">${Math.round(pct)}%</text>`;
   }
 
-  // X labels — показываем до 6 дат
   const labelEvery = Math.max(1, Math.ceil(n / 6));
   let xHtml = "";
   for (let i = 0; i < n; i += labelEvery) {
-    const d = points[i].date;
-    const x = xOf(i);
-    const label = d.slice(5).replace("-", ".");
-    xHtml += `<text class="chart-axis" x="${x}" y="${H - 10}" text-anchor="middle">${escapeHtml(label)}</text>`;
+    const label = unionDates[i].slice(5).replace("-", ".");
+    xHtml += `<text class="chart-axis" x="${xOf(i)}" y="${H - 10}" text-anchor="middle">${escapeHtml(label)}</text>`;
   }
 
-  const polyPoints = points.map((p, i) => `${xOf(i)},${yOf(p.value)}`).join(" ");
-  const areaPoints = `${padL},${padT + innerH} ${polyPoints} ${xOf(n - 1)},${padT + innerH}`;
-  const dots = points.map((p, i) =>
-    `<circle class="chart-dot" cx="${xOf(i)}" cy="${yOf(p.value)}" r="4.5"><title>${escapeHtml(p.date)} — ${escapeHtml(p.title)}: ${escapeHtml(fmtNum(p.value))}</title></circle>`
-  ).join("");
+  let linesHtml = "", dotsHtml = "";
+  for (const m of metricNorm) {
+    const pts = m.pts.map((p) => ({ ...p, x: xOf(dateIndex.get(p.date)), y: m.yOf(p.value) }));
+    if (pts.length > 1) {
+      linesHtml += `<polyline class="chart-line" style="stroke:${m.color}" points="${pts.map((p) => `${p.x},${p.y}`).join(" ")}"/>`;
+    }
+    dotsHtml += pts.map((p) => `<circle class="chart-dot" data-date="${escapeHtml(p.date)}" data-key="${escapeHtml(m.key)}" cx="${p.x}" cy="${p.y}" r="4.5" style="fill:${m.color}"></circle>`).join("");
+  }
 
   els.chartBody.innerHTML = `
-    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="График: ${escapeHtml(key)}">
-      <defs>
-        <linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#5b8def" stop-opacity="0.35"/>
-          <stop offset="100%" stop-color="#5b8def" stop-opacity="0.02"/>
-        </linearGradient>
-      </defs>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="График показателей">
       ${gridHtml}
-      ${n > 1 ? `<polygon class="chart-area" points="${areaPoints}"/>` : ""}
-      ${n > 1 ? `<polyline class="chart-line" points="${polyPoints}"/>` : ""}
-      ${dots}
+      ${linesHtml}
+      ${dotsHtml}
       ${xHtml}
+      <line id="chart-crosshair" class="chart-crosshair" y1="${padT}" y2="${padT + innerH}" x1="0" x2="0" visibility="hidden"/>
     </svg>
   `;
+  els.chartNote.textContent = "Строится в собственном диапазоне каждого показателя (0–100%); точные значения — в подсказке при наведении.";
+
+  chartHoverState = {
+    unionDates, n, W, H, padL, padR, padT, innerW, innerH,
+    xOf,
+    series: metricNorm.map((m) => ({
+      key: m.key,
+      color: m.color,
+      pts: m.pts.map((p) => ({ date: p.date, value: p.value, title: p.title })),
+    })),
+  };
+}
+
+function showChartTooltip(clientX, clientY) {
+  const st = chartHoverState;
+  const svg = els.chartBody ? els.chartBody.querySelector("svg") : null;
+  if (!st || !svg || !st.unionDates.length) return;
+  const svgRect = svg.getBoundingClientRect();
+  const relX = (clientX - svgRect.left) / svgRect.width * st.W;
+  const n = st.n;
+  let bestI = 0, bestDist = Infinity;
+  for (let i = 0; i < n; i++) {
+    const d = Math.abs(st.xOf(i) - relX);
+    if (d < bestDist) { bestDist = d; bestI = i; }
+  }
+  const date = st.unionDates[bestI];
+  const x = st.xOf(bestI);
+  const cross = svg.querySelector("#chart-crosshair");
+  if (cross) {
+    cross.setAttribute("x1", x);
+    cross.setAttribute("x2", x);
+    cross.setAttribute("visibility", "visible");
+  }
+  svg.querySelectorAll(".chart-dot").forEach((d) => d.classList.toggle("active", d.getAttribute("data-date") === date));
+
+  const rows = [];
+  for (const s of st.series) {
+    const p = s.pts.find((p) => p.date === date);
+    if (!p) continue;
+    rows.push(`<div class="chart-tooltip-row"><i style="background:${s.color}"></i><span class="chart-tooltip-key">${escapeHtml(s.key)}</span><b>${escapeHtml(fmtNum(p.value))}</b></div>`);
+  }
+  els.chartTooltip.innerHTML = `<div class="chart-tooltip-date">${escapeHtml(date.slice(5).replace("-", "."))}</div>${rows.length ? rows.join("") : `<div class="chart-tooltip-row"><span class="chart-tooltip-key">—</span></div>`}`;
+  els.chartTooltip.classList.remove("hidden");
+
+  const card = els.chartBody.closest(".chart-card");
+  if (!card) return;
+  const cardRect = card.getBoundingClientRect();
+  const tRect = els.chartTooltip.getBoundingClientRect();
+  let left = clientX - cardRect.left + 14;
+  if (left + tRect.width > cardRect.width - 6) left = clientX - cardRect.left - tRect.width - 14;
+  if (left < 4) left = 4;
+  let top = clientY - cardRect.top - tRect.height - 14;
+  if (top < 4) top = clientY - cardRect.top + 18;
+  els.chartTooltip.style.left = left + "px";
+  els.chartTooltip.style.top = top + "px";
 }
 
 function renderAll() {
@@ -1511,7 +1610,26 @@ function setupEvents() {
     renderAll();
   });
 
-  els.chartKey.addEventListener("change", () => { chartKey = els.chartKey.value; renderChart(); });
+  // мультиселектор показателей (чипы)
+  els.chartKeys.addEventListener("click", (e) => {
+    const btn = e.target.closest(".chart-chip");
+    if (!btn || btn.disabled) return;
+    const key = btn.getAttribute("data-key");
+    if (chartSelected.has(key)) chartSelected.delete(key);
+    else chartSelected.add(key);
+    renderChart();
+  });
+
+  // hover/touch-подсказка на графике
+  els.chartBody.addEventListener("mousemove", (e) => showChartTooltip(e.clientX, e.clientY));
+  els.chartBody.addEventListener("mouseleave", hideChartTooltip);
+  els.chartBody.addEventListener("touchstart", (e) => {
+    if (e.touches[0]) showChartTooltip(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true });
+  els.chartBody.addEventListener("touchmove", (e) => {
+    if (e.touches[0]) showChartTooltip(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true });
+  els.chartBody.addEventListener("touchend", () => setTimeout(hideChartTooltip, 1600));
 
   // форма
   els.form.addEventListener("submit", (e) => {

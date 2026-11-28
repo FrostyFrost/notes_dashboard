@@ -25,6 +25,7 @@ function makeElStub() {
     style: {}, dataset: {}, value: "", checked: false,
     innerHTML: "", textContent: "", className: "", disabled: false,
     addEventListener() {}, appendChild() {}, click() {}, focus() {},
+    setAttribute() {}, getAttribute: () => "", removeAttribute() {},
     querySelector: () => makeElStub(),
     querySelectorAll: () => [],
   };
@@ -48,7 +49,7 @@ const src = fs.readFileSync(appJs, "utf8");
 const wrapped = `
 "use strict";
 ${src}
-return { renderAll, __setNotes: (n) => { notes = n; }, __setFilters: (f) => { filters = f; }, __getFiltered: () => filteredNotes(), __getChartKey: () => chartKey, __setChartKey: (k) => { chartKey = k; } };
+return { renderAll, __setNotes: (n) => { notes = n; }, __setFilters: (f) => { filters = f; }, __getFiltered: () => filteredNotes(), __getChartSelected: () => [...chartSelected], __setChartSelected: (arr) => { chartSelected = new Set(arr); chartSelectedReady = true; } };
 `;
 const api = new Function("document", "window", "localStorage", "indexedDB", "fetch", "crypto", "console", wrapped)(
   docStub, {}, global.localStorage, undefined, global.fetch, crypto, console
@@ -86,13 +87,27 @@ const byOwner2 = api.__getFiltered();
 console.log("  ✓ filtered notes (owner=shared,nastya):", byOwner2.length, byOwner2.map((n) => n.id).join(","));
 
 for (const key of ["температура", "пульс", "гемоглобин", "холестерин"]) {
-  api.__setChartKey(key);
+  api.__setChartSelected([key]);
   try {
     api.renderAll();
-    console.log("  ✓ renderAll with chart key=" + key);
+    console.log("  ✓ renderAll with chart keys=" + key);
   } catch (e) {
     errors.push("chart(" + key + "): " + e.message);
   }
+}
+api.__setChartSelected(["температура", "пульс", "гемоглобин"]);
+try {
+  api.renderAll();
+  console.log("  ✓ renderAll with multi-select chart keys=температура,пульс,гемоглобин");
+} catch (e) {
+  errors.push("multi-chart: " + e.message);
+}
+api.__setChartSelected([]);
+try {
+  api.renderAll();
+  console.log("  ✓ renderAll with empty chart selection");
+} catch (e) {
+  errors.push("empty-chart: " + e.message);
 }
 
 if (errors.length) {
