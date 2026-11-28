@@ -188,7 +188,7 @@ function guessMime(name) {
 function attachmentHtml(n) {
   if (!n.attachment) return "";
   const a = n.attachment;
-  return `<div class="item-attach"><span class="attach-badge" title="📎 Вложение: ${escapeHtml(a.name)} — нажмите на карточку, чтобы открыть">📎</span></div>`;
+  return `<span class="attach-badge" role="img" title="📎 Вложение: ${escapeHtml(a.name)} — нажмите на карточку, чтобы открыть" aria-label="Вложение">📎</span>`;
 }
 function normalizeNote(raw) {
   if (!raw || typeof raw !== "object") return null;
@@ -604,11 +604,10 @@ function renderTimeline() {
         <article class="timeline-item" data-id="${escapeHtml(n.id)}">
           <div class="item-date">${escapeHtml(fmtDateLong(n.date))}</div>
           ${ownerBadgeHtml(n)}
-          <h3 class="item-title">${escapeHtml(n.title)}</h3>
+          <h3 class="item-title"><span class="item-title-text">${escapeHtml(n.title)}</span>${attachmentHtml(n)}</h3>
           ${n.summary ? `<p class="item-summary">${escapeHtml(n.summary)}</p>` : ""}
           ${tagsHtml(n)}
           ${metricsChips(n)}
-          ${attachmentHtml(n)}
         </article>
       `;
     }
