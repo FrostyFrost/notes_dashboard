@@ -1094,15 +1094,12 @@ function renderChart() {
   // per-metric stats
   const totalPts = series.reduce((a, s) => a + s.pts.length, 0);
   els.chartStats.innerHTML = series.map((s) => {
-    const vals = s.pts.map((p) => p.value);
-    const min = Math.min(...vals), max = Math.max(...vals);
     const last = s.pts[s.pts.length - 1];
-    const range = min === max ? fmtNum(last.value) : `${fmtNum(min)}…${fmtNum(max)}`;
-    return `<span class="chart-stat-chip"><i style="background:${s.color}"></i>${escapeHtml(s.key)}: <b>${escapeHtml(fmtNum(last.value))}</b> <small>(${range})</small></span>`;
+    return `<span class="chart-stat-chip"><i style="background:${s.color}"></i>${escapeHtml(s.key)}: <b>${escapeHtml(fmtNum(last.value))}</b></span>`;
   }).join("") + `<span class="chart-stat-dim">измерений: ${totalPts}</span>`;
 
   const W = 560, H = 240;
-  const padL = 46, padR = 14, padT = 16, padB = 32;
+  const padL = 46, padR = 78, padT = 16, padB = 32;
   const innerW = W - padL - padR, innerH = H - padT - padB;
   const n = unionDates.length;
   const xOf = (i) => n === 1 ? padL + innerW / 2 : padL + (i / (n - 1)) * innerW;
@@ -1124,9 +1121,7 @@ function renderChart() {
   let gridHtml = "";
   for (let i = 0; i <= gridLines; i++) {
     const y = padT + (i / gridLines) * innerH;
-    const pct = 100 - (i / gridLines) * 100;
     gridHtml += `<line class="chart-grid" x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}"/>`;
-    gridHtml += `<text class="chart-axis" x="${padL - 6}" y="${y + 3}" text-anchor="end">${Math.round(pct)}%</text>`;
   }
 
   const labelEvery = Math.max(1, Math.ceil(n / 6));
@@ -1145,16 +1140,41 @@ function renderChart() {
     dotsHtml += pts.map((p) => `<circle class="chart-dot" data-date="${escapeHtml(p.date)}" data-key="${escapeHtml(m.key)}" cx="${p.x}" cy="${p.y}" r="4.5" style="fill:${m.color}"></circle>`).join("");
   }
 
+  // абсолутное значение последней точки — подпись справа в цвете серии
+  let labelsHtml = "";
+  const lastLabels = metricNorm.map((m) => {
+    const last = m.pts[m.pts.length - 1];
+    return { color: m.color, key: m.key, value: last.value, y: m.yOf(last.value) };
+  }).sort((a, b) => a.y - b.y);
+  const minGap = 16;
+  const topPad = padT + 8;
+  const bottomPad = padT + innerH - 2;
+  for (let i = 1; i < lastLabels.length; i++) {
+    if (lastLabels[i].y - lastLabels[i - 1].y < minGap) lastLabels[i].y = lastLabels[i - 1].y + minGap;
+  }
+  if (lastLabels.length && lastLabels[lastLabels.length - 1].y > bottomPad) {
+    const overflow = lastLabels[lastLabels.length - 1].y - bottomPad;
+    for (const l of lastLabels) l.y -= overflow;
+  }
+  if (lastLabels.length && lastLabels[0].y < topPad) {
+    const shift = topPad - lastLabels[0].y;
+    for (const l of lastLabels) l.y += shift;
+  }
+  for (const l of lastLabels) {
+    labelsHtml += `<text class="chart-last-value" x="${W - padR + 10}" y="${l.y + 4}" fill="${l.color}">${escapeHtml(fmtNum(l.value))}</text>`;
+  }
+
   els.chartBody.innerHTML = `
     <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="График показателей">
       ${gridHtml}
       ${linesHtml}
       ${dotsHtml}
+      ${labelsHtml}
       ${xHtml}
       <line id="chart-crosshair" class="chart-crosshair" y1="${padT}" y2="${padT + innerH}" x1="0" x2="0" visibility="hidden"/>
     </svg>
   `;
-  els.chartNote.textContent = "Строится в собственном диапазоне каждого показателя (0–100%); точные значения — в подсказке при наведении (или после тапа).";
+  els.chartNote.textContent = "Каждый показатель — в собственном диапазоне; справа — абсолютное значение последней точки. Подробнее — в подсказке при наведении (или после тапа).";
 
   chartHoverState = {
     unionDates, n, W, H, padL, padR, padT, innerW, innerH,
