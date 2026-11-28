@@ -1164,12 +1164,35 @@ function renderChart() {
     labelsHtml += `<text class="chart-last-value" x="${W - padR + 10}" y="${l.y + 4}" fill="${l.color}">${escapeHtml(fmtNum(l.value))}</text>`;
   }
 
+  // максимум и минимум каждой серии — подписи у крайних точек
+  let extremesHtml = "";
+  for (const m of metricNorm) {
+    let minPt = m.pts[0], maxPt = m.pts[0];
+    for (const p of m.pts) { if (p.value < minPt.value) minPt = p; if (p.value > maxPt.value) maxPt = p; }
+    const mx = xOf(dateIndex.get(maxPt.date)), my = m.yOf(maxPt.value);
+    const nx = xOf(dateIndex.get(minPt.date)), ny = m.yOf(minPt.value);
+    const same = maxPt.date === minPt.date && maxPt.value === minPt.value;
+    const clampX = (x) => Math.max(padL + 24, Math.min(W - padR - 24, x));
+    const topLim = padT + 6, botLim = padT + innerH - 4;
+    if (same) {
+      // единая точка — показываем одну подпись
+      const y = my > (padT + innerH / 2) ? ny - 12 : ny + 18;
+      extremesHtml += `<text class="chart-extreme" x="${clampX(mx)}" y="${y}" fill="${m.color}" text-anchor="middle">${escapeHtml(fmtNum(maxPt.value))}</text>`;
+    } else {
+      const maxAbove = my - 14 >= topLim;
+      extremesHtml += `<text class="chart-extreme" x="${clampX(mx)}" y="${maxAbove ? my - 10 : my + 18}" fill="${m.color}" text-anchor="middle">▲ ${escapeHtml(fmtNum(maxPt.value))}</text>`;
+      const minBelow = ny + 20 <= botLim;
+      extremesHtml += `<text class="chart-extreme" x="${clampX(nx)}" y="${minBelow ? ny + 18 : ny - 10}" fill="${m.color}" text-anchor="middle">▼ ${escapeHtml(fmtNum(minPt.value))}</text>`;
+    }
+  }
+
   els.chartBody.innerHTML = `
     <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="График показателей">
       ${gridHtml}
       ${linesHtml}
       ${dotsHtml}
       ${labelsHtml}
+      ${extremesHtml}
       ${xHtml}
       <line id="chart-crosshair" class="chart-crosshair" y1="${padT}" y2="${padT + innerH}" x1="0" x2="0" visibility="hidden"/>
     </svg>
