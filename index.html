@@ -71,7 +71,10 @@
     <!-- Графики -->
     <aside class="charts-col">
       <div class="card chart-card">
-        <h2 class="chart-title">📈 График показателей</h2>
+        <div class="chart-head">
+          <h2 class="chart-title">📈 График показателей</h2>
+          <button id="chart-clear" class="btn btn-ghost btn-sm" hidden>Очистить</button>
+        </div>
         <div id="chart-keys" class="chart-keys" role="group" aria-label="Показатели на графике"></div>
         <div id="chart-stats" class="chart-stats"></div>
         <div id="chart-body" class="chart-body"></div>

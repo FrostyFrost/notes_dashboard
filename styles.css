@@ -184,6 +184,7 @@ select:focus, input:focus, textarea:focus { outline: none; border-color: var(--p
 
 /* Charts */
 .chart-card { padding: 14px; position: sticky; top: 78px; }
+.chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .chart-title { font-size: 15px; margin: 0 0 8px; }
 
 .chart-keys { display: flex; flex-wrap: wrap; gap: 6px; max-height: 128px; overflow-y: auto; scrollbar-width: thin; margin-bottom: 4px; }

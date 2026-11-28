@@ -42,6 +42,7 @@ const els = {
   chartTooltip: $("#chart-tooltip"),
   chartNote: $("#chart-note"),
   chartHoverText: $("#chart-hover-text"),
+  chartClearBtn: $("#chart-clear"),
   chartEmpty: $("#chart-empty"),
   syncStatus: $("#sync-status"),
   modal: $("#modal"),
@@ -1053,6 +1054,7 @@ function hideChartTooltip() {
 
 function renderChart() {
   renderChartChips();
+  if (els.chartClearBtn) els.chartClearBtn.hidden = chartSelected.size === 0;
   hideChartTooltip();
   if (els.chartHoverText) {
     els.chartHoverText.innerHTML = "";
@@ -1127,7 +1129,7 @@ function renderChart() {
   const labelEvery = Math.max(1, Math.ceil(n / 6));
   let xHtml = "";
   for (let i = 0; i < n; i += labelEvery) {
-    const label = unionDates[i].slice(5).replace("-", ".");
+    const label = unionDates[i].slice(2);
     xHtml += `<text class="chart-axis" x="${xOf(i)}" y="${H - 10}" text-anchor="middle">${escapeHtml(label)}</text>`;
   }
 
@@ -1664,6 +1666,14 @@ function setupEvents() {
     filters = { tags: new Set(), owners: new Set(), preset: "all", from: "", to: "" };
     renderAll();
   });
+
+  // очистка выбора показателей графика
+  if (els.chartClearBtn) {
+    els.chartClearBtn.addEventListener("click", () => {
+      chartSelected = new Set();
+      renderChart();
+    });
+  }
 
   // мультиселектор показателей (чипы)
   els.chartKeys.addEventListener("click", (e) => {
