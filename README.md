@@ -81,12 +81,12 @@
 "attachment": {"path": "attachments/article.pdf", "name": "article.pdf", "mime": "application/pdf", "size": 210144}
 ```
 
-- В карточке заметки отображается превью (картинка первой страницы PDF, файл `attachments/<stem>.p-1.png`) с кнопкой **📎 файл** — всё внутри карточки, без отдельных окон.
+- В карточке заметки отображается превью (картинка первой страницы PDF, файл `attachments/<stem>-1.png`) с кнопкой **📎 файл** — всё внутри карточки, без отдельных окон.
 - Клик по миниатюре или кнопке открывает файл в оверлее приложения (картинка / share-sheet на iOS).
 - В модалке заметки тоже показывается превью.
 - В поле `attachment` можно добавить превью (необязательно):
-  `"preview": {"path": "attachments/<stem>.p-1.png", "name": "<stem>.p-1.png", "mime": "image/png", "size": 12345}`
-- Файлы (PDF и их карточки-превью) добавляются git'ом в `attachments/` и коммитятся вместе с `notes.jsonl` — превью генерируются из PDF: `pdftoppm -png -r 110 -f 1 -l 1 input.pdf attachments/<stem>.p`.
+  `"preview": {"path": "attachments/<stem>-1.png", "name": "<stem>-1.png", "mime": "image/png", "size": 12345}`
+- Файлы (PDF и их карточки-превью) добавляются git'ом в `attachments/` и коммитятся вместе с `notes.jsonl` — превью генерируются из PDF: `pdftoppm -png -r 110 -f 1 -l 1 input.pdf attachments/<stem>`.
 - Приложение зависит от PAT для чтения файла — без токена превью не загрузится.
 
 ## Синхронизация
