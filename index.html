@@ -125,7 +125,10 @@
         <span>Полная информация</span>
         <textarea id="note-body" rows="6" maxlength="5000" placeholder="Детали приёма или анализов: диагноз, рекомендации, результаты…"></textarea>
       </label>
-      <div id="modal-preview" class="modal-preview hidden"><img id="modal-preview-img" alt="Предпросмотр вложения"></div>
+      <div id="modal-preview" class="modal-preview hidden">
+        <img id="modal-preview-img" alt="Предпросмотр вложения">
+        <div id="modal-preview-hint" class="modal-preview-hint muted" hidden></div>
+      </div>
       <div class="field">
         <span>Показатели (key-value)</span>
         <div id="metrics-rows"></div>

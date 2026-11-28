@@ -243,3 +243,5 @@ small { font-size: 12px; color: var(--muted); }
 .modal-preview { margin: 12px 0 18px; text-align: center; }
 .modal-preview.hidden { display: none; }
 .modal-preview img { max-width: min(100%, 640px); max-height: 420px; object-fit: contain; border-radius: 10px; border: 1px solid var(--border); background: #fff; cursor: zoom-in; }
+.modal-preview-hint { margin-top: 10px; font-size: 13px; line-height: 1.5; }
+.modal-preview-hint.hidden { display: none; }

@@ -961,30 +961,42 @@ function openModal(id = null) {
 async function fillModalPreview(id) {
   const strip = $("#modal-preview");
   const img = $("#modal-preview-img");
+  const hint = $("#modal-preview-hint");
   const n = id ? notes.find((x) => x.id === id) : null;
-  if (!n || !n.attachment || !n.attachment.preview) {
-    img.removeAttribute("src");
+  hint.hidden = true;
+  hint.textContent = "";
+  img.removeAttribute("src");
+  img.onerror = null;
+  let att = n && n.attachment;
+  // Старая заметка без поля preview — выводим превью по соглашению <stem>-1.png
+  let preview = att && att.preview;
+  if (!preview && att && att.path && /\.pdf$/i.test(att.path)) {
+    const derived = att.path.replace(/\.pdf$/i, "-1.png");
+    preview = { path: derived, name: derived.split("/").pop(), mime: "image/png", size: 0 };
+  }
+  if (!att || !preview) {
     strip.classList.add("hidden");
     return;
   }
   strip.classList.add("hidden");
-  img.removeAttribute("src");
-  // Клик по изображению — весь экран (lightbox)
   img.onclick = () => { if (editingId) openAttachmentById(editingId); };
-  const cached = previewCache.get(n.attachment.preview.path);
-  if (cached) {
-    img.src = cached;
+  const showHint = (msg) => {
+    img.hidden = true;
+    hint.textContent = msg;
+    hint.hidden = false;
     strip.classList.remove("hidden");
-    return;
-  }
+  };
   try {
-    const url = await ensurePreviewUrl(n.attachment);
-    if (url) {
-      img.src = url;
-      strip.classList.remove("hidden");
-    }
-  } catch {
-    strip.classList.add("hidden");
+    const cached = previewCache.get(preview.path);
+    const url = cached || (await ensurePreviewUrl({ ...att, preview }));
+    if (!url) { showHint("Превью недоступно"); return; }
+    img.hidden = false;
+    img.onerror = () => { img.onerror = null; img.hidden = true; img.removeAttribute("src"); showHint("Превью не отображается — проверьте PAT в ⚙"); };
+    img.src = url;
+    strip.classList.remove("hidden");
+  } catch (e) {
+    img.hidden = true;
+    showHint("Превью недоступно: " + (e && e.message ? e.message : "проверьте PAT в ⚙"));
   }
 }
 function closeModal() {
@@ -992,8 +1004,10 @@ function closeModal() {
   editingId = null;
   const strip = $("#modal-preview");
   const img = $("#modal-preview-img");
+  const hint = $("#modal-preview-hint");
   if (strip) strip.classList.add("hidden");
-  if (img) { img.removeAttribute("src"); img.onclick = null; }
+  if (img) { img.removeAttribute("src"); img.onclick = null; img.onerror = null; }
+  if (hint) { hint.hidden = true; hint.textContent = ""; }
   if (els.noteDownload) els.noteDownload.classList.add("hidden");
 }
 function saveNoteFromForm() {
