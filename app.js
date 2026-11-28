@@ -889,6 +889,23 @@ function onIvDblClick(e) {
 function openImageViewer({ name, previewUrl, noteId }) {
   const el = $("#image-viewer");
   const img = $("#image-viewer-img");
+  const stage = $("#image-viewer-stage");
+  if (!el || !img || !stage) {
+    // Старый кэш/нет блока image-viewer — фолбэк на файловый вьюер с PNG-превью
+    const note = noteId ? notes.find((x) => x.id === noteId) : null;
+    if (note && note.attachment && previewUrl) {
+      fetch(previewUrl).then((r) => r.blob()).then((blob) => {
+        openFileViewer(note.attachment, blob, "image/png", previewUrl).catch(() => {
+          toast("Не удалось загрузить превью", "err", 6000);
+        });
+      }).catch(() => {
+        toast("Не удалось загрузить превью", "err", 6000);
+      });
+      return;
+    }
+    toast("Стораница загружена не полностью — обновите её (Ctrl+Shift+R)", "err", 8000);
+    return;
+  }
   imageViewer = { name, previewUrl, noteId };
   const titleEl = $("#image-viewer-title");
   if (titleEl) titleEl.textContent = name || "Изображение";
@@ -909,7 +926,12 @@ function closeImageViewer() {
   ivGesture = null;
   setTimeout(() => { if (!el.classList.contains("show")) el.classList.add("hidden"); }, 240);
   const img = $("#image-viewer-img");
-  if (img) img.removeAttribute("src");
+  if (img) {
+    img.onload = null;
+    img.removeAttribute("src");
+    img.style.transform = "";
+    img.style.transition = "";
+  }
   iv = null;
   imageViewer = null;
 }
