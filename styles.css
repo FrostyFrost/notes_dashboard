@@ -145,13 +145,21 @@ select:focus, input:focus, textarea:focus { outline: none; border-color: var(--p
 .timeline-item:hover { border-color: var(--primary); transform: translateY(-1px); }
 .timeline-item .item-date { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .timeline-item .item-title { font-size: 16px; font-weight: 700; margin: 0 0 4px; }
-.timeline-item .item-summary { color: #c6cede; font-size: 13.5px; margin-bottom: 6px; }
+.timeline-item .item-summary {
+  color: #c6cede; font-size: 13.5px; margin-bottom: 6px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
 .item-metrics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .metric-chip {
   font-size: 12px; padding: 2px 9px; border-radius: 6px;
   background: rgba(91,141,239,0.12); color: #a8c3f8; border: 1px solid rgba(91,141,239,0.25);
 }
-.item-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.item-tags {
+  display: flex; flex-wrap: nowrap; gap: 5px; overflow: hidden; max-width: 100%;
+  -webkit-mask-image: linear-gradient(to right, #000 82%, transparent);
+  mask-image: linear-gradient(to right, #000 82%, transparent);
+}
+.item-tags .tag { flex-shrink: 0; white-space: nowrap; }
 
 .tag { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; background: rgba(91,141,239,0.14); color: #a8c3f8; border: 1px solid rgba(91,141,239,0.28); }
 
@@ -219,6 +227,16 @@ small { font-size: 12px; color: var(--muted); }
   .filters { flex-direction: column; }
   .field-row { flex-direction: column; gap: 13px; }
   .field-row .field { max-width: 100% !important; }
+  .timeline-item { padding: 10px 12px; margin: 8px 0; border-radius: 12px; }
+  .timeline-item .item-date { font-size: 11.5px; margin-bottom: 3px; }
+  .timeline-item .item-title { font-size: 15px; margin: 0 0 3px; }
+  .timeline-item .item-summary { font-size: 12.5px; margin-bottom: 4px; -webkit-line-clamp: 2; }
+  .item-metrics { gap: 5px; margin-top: 6px; }
+  .metric-chip { font-size: 11px; padding: 2px 7px; }
+  .attach-badge { font-size: 17px; padding: 4px; margin: -4px; }
+  .item-attach { margin-top: 6px; }
+  .item-tags .tag { font-size: 10.5px; }
+  .month-head { padding-top: 8px; }
 }
 
 
