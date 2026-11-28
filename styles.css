@@ -185,7 +185,7 @@ select:focus, input:focus, textarea:focus { outline: none; border-color: var(--p
 
 /* Modal */
 .modal-backdrop { position: fixed; inset: 0; background: rgba(5,8,12,0.66); backdrop-filter: blur(3px); display: flex; align-items: flex-start; justify-content: center; z-index: 50; padding: 40px 16px; overflow-y: auto; }
-.modal { width: min(620px, 100%); background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); }
+.modal { width: min(940px, 100%); background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); }
 .modal-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 0; }
 .modal-header h2 { margin: 0; font-size: 19px; }
 .modal form { padding: 14px 20px 20px; display: flex; flex-direction: column; gap: 13px; }
@@ -242,6 +242,6 @@ small { font-size: 12px; color: var(--muted); }
 /* ——— Предпросмотр вложения в модалке (под описанием) ——— */
 .modal-preview { margin: 12px 0 18px; text-align: center; }
 .modal-preview.hidden { display: none; }
-.modal-preview img { max-width: min(100%, 640px); max-height: 420px; object-fit: contain; border-radius: 10px; border: 1px solid var(--border); background: #fff; cursor: zoom-in; }
+.modal-preview img { display: block; width: auto; height: auto; max-width: 100%; object-fit: contain; border-radius: 10px; border: 1px solid var(--border); background: #fff; cursor: zoom-in; }
 .modal-preview-hint { margin-top: 10px; font-size: 13px; line-height: 1.5; }
 .modal-preview-hint.hidden { display: none; }
