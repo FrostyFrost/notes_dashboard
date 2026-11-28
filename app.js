@@ -50,6 +50,7 @@ const els = {
   noteBody: $("#note-body"),
   metricsRows: $("#metrics-rows"),
   noteDelete: $("#note-delete"),
+  noteDownload: $("#note-download"),
   settingsModal: $("#settings-modal"),
   settingsForm: $("#settings-form"),
   statTotal: $("#stat-total"),
@@ -180,11 +181,7 @@ function guessMime(name) {
 function attachmentHtml(n) {
   if (!n.attachment) return "";
   const a = n.attachment;
-  const size = a.size ? ` <span class="muted">· ${escapeHtml(fmtSize(a.size))}</span>` : "";
-  const preview = a.preview
-    ? `<div class="card-preview" data-id="${escapeHtml(n.id)}" title="Открыть файл"><img class="card-preview-img" alt="${escapeHtml(a.name)}" hidden></div>`
-    : "";
-  return `<div class="item-attach"><button type="button" class="attach-link" data-id="${escapeHtml(n.id)}" title="Открыть файл">📎 ${escapeHtml(a.name)}${size}</button>${preview}</div>`;
+  return `<div class="item-attach"><span class="attach-badge" title="📎 Вложение: ${escapeHtml(a.name)} — нажмите на карточку, чтобы открыть">📎</span></div>`;
 }
 function normalizeNote(raw) {
   if (!raw || typeof raw !== "object") return null;
@@ -611,24 +608,8 @@ function renderTimeline() {
   }
   els.timeline.innerHTML = html;
   els.timeline.querySelectorAll(".timeline-item").forEach((el) => {
-    el.addEventListener("click", (e) => {
-      if (e.target.closest(".attach-link")) return;
-      openModal(el.dataset.id);
-    });
+    el.addEventListener("click", () => openModal(el.dataset.id));
   });
-  els.timeline.querySelectorAll(".attach-link").forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      openAttachmentById(btn.dataset.id);
-    });
-  });
-  els.timeline.querySelectorAll(".card-preview").forEach((el) => {
-    el.addEventListener("click", (e) => {
-      e.stopPropagation();
-      openAttachmentById(el.dataset.id);
-    });
-  });
-  loadCardPreviews().catch(() => {});
 }
 
 /* ---------- Просмотр файла (оверлей прямо в приложении) ---------- */
@@ -727,6 +708,43 @@ function downloadViewerFile() {
 }
 
 /* ---------- Вложение ---------- */
+async function downloadAttachmentById(id) {
+  const n = notes.find((x) => x.id === id);
+  if (!n || !n.attachment) return;
+  const s = loadSettings();
+  if (!s.token) {
+    toast("Нет GitHub PAT. Откройте ⚙ и введите токен — файл будет прочитан из private-репозитория", "err", 6000);
+    return;
+  }
+  const att = n.attachment;
+  setSyncStatus("Загрузка файла…");
+  try {
+    const rawBlob = await fetchRepoFile(att);
+    const mime = rawBlob.type || att.mime || guessMime(att.name);
+    const blob = new Blob([rawBlob], { type: mime });
+    setSyncStatus("");
+    // iOS не умеет «скачивать» blob — share sheet
+    if (isIOS()) {
+      const file = new File([blob], att.name, { type: mime });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file] }); } catch {}
+        return;
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = att.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+  } catch (e) {
+    toast("Не получилось скачать файл: " + e.message, "err", 6000);
+    setSyncStatus("");
+  }
+}
+
 async function openAttachmentById(id) {
   const n = notes.find((x) => x.id === id);
   if (!n || !n.attachment) return;
@@ -752,27 +770,6 @@ async function openAttachmentById(id) {
     toast("Не получилось открыть файл: " + e.message, "err", 6000);
     setSyncStatus("");
   }
-}
-
-async function loadCardPreviews() {
-  const previewEls = els.timeline.querySelectorAll(".card-preview[data-id]");
-  if (!previewEls.length) return;
-  const s = loadSettings();
-  if (!s.token) { previewEls.forEach((el) => el.remove()); return; }
-  await Promise.all([...previewEls].map(async (el) => {
-    const n = notes.find((x) => x.id === el.dataset.id);
-    if (!n || !n.attachment || !n.attachment.preview) { el.remove(); return; }
-    const img = el.querySelector(".card-preview-img");
-    if (previewCache.has(n.attachment.preview.path)) {
-      img.src = previewCache.get(n.attachment.preview.path);
-      img.hidden = false;
-      return;
-    }
-    try {
-      const url = await ensurePreviewUrl(n.attachment);
-      if (url) { img.src = url; img.hidden = false; } else el.remove();
-    } catch { el.remove(); }
-  }));
 }
 
 /* ---------- График ---------- */
@@ -953,6 +950,8 @@ function openModal(id = null) {
     addMetricRow();
     els.noteDelete.classList.add("hidden");
   }
+  const nForAtt = id ? notes.find((x) => x.id === id) : null;
+  els.noteDownload.classList.toggle("hidden", !(nForAtt && nForAtt.attachment));
   fillKnownTags();
   fillModalPreview(id).catch(() => {});
   els.modal.classList.remove("hidden");
@@ -964,16 +963,20 @@ async function fillModalPreview(id) {
   const img = $("#modal-preview-img");
   const n = id ? notes.find((x) => x.id === id) : null;
   if (!n || !n.attachment || !n.attachment.preview) {
+    img.removeAttribute("src");
     strip.classList.add("hidden");
     return;
   }
+  strip.classList.add("hidden");
+  img.removeAttribute("src");
+  // Клик по изображению — весь экран (lightbox)
+  img.onclick = () => { if (editingId) openAttachmentById(editingId); };
   const cached = previewCache.get(n.attachment.preview.path);
   if (cached) {
     img.src = cached;
     strip.classList.remove("hidden");
     return;
   }
-  strip.classList.add("hidden");
   try {
     const url = await ensurePreviewUrl(n.attachment);
     if (url) {
@@ -987,6 +990,11 @@ async function fillModalPreview(id) {
 function closeModal() {
   els.modal.classList.add("hidden");
   editingId = null;
+  const strip = $("#modal-preview");
+  const img = $("#modal-preview-img");
+  if (strip) strip.classList.add("hidden");
+  if (img) { img.removeAttribute("src"); img.onclick = null; }
+  if (els.noteDownload) els.noteDownload.classList.add("hidden");
 }
 function saveNoteFromForm() {
   const title = els.noteTitle.value.trim();
@@ -1243,6 +1251,7 @@ function setupEvents() {
   $("#metric-add").addEventListener("click", () => addMetricRow());
   $("#note-cancel").addEventListener("click", closeModal);
   $("#modal-close").addEventListener("click", closeModal);
+  $("#note-download").addEventListener("click", () => { if (editingId) downloadAttachmentById(editingId); });
   els.noteDelete.addEventListener("click", () => { if (editingId) deleteNote(editingId); });
   els.modal.addEventListener("click", (e) => { if (e.target === els.modal) closeModal(); });
 

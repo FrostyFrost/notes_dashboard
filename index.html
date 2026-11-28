@@ -91,7 +91,6 @@
       <h2 id="modal-title">Новая заметка</h2>
       <button id="modal-close" class="icon-btn" aria-label="Закрыть">✕</button>
     </div>
-    <div id="modal-preview" class="modal-preview hidden"><img id="modal-preview-img" alt="Предпросмотр вложения"></div>
     <form id="note-form">
       <input type="hidden" id="note-id">
       <div class="field-row">
@@ -126,6 +125,7 @@
         <span>Полная информация</span>
         <textarea id="note-body" rows="6" maxlength="5000" placeholder="Детали приёма или анализов: диагноз, рекомендации, результаты…"></textarea>
       </label>
+      <div id="modal-preview" class="modal-preview hidden"><img id="modal-preview-img" alt="Предпросмотр вложения"></div>
       <div class="field">
         <span>Показатели (key-value)</span>
         <div id="metrics-rows"></div>
@@ -138,6 +138,7 @@
         <button type="button" id="note-delete" class="btn btn-danger hidden">Удалить</button>
         <span class="spacer"></span>
         <button type="button" id="note-cancel" class="btn btn-ghost">Отмена</button>
+        <button type="button" id="note-download" class="btn btn-ghost hidden">Скачать</button>
         <button type="submit" class="btn btn-primary">Сохранить</button>
       </div>
     </form>
