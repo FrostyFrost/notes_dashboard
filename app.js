@@ -602,9 +602,12 @@ function renderTimeline() {
     for (const n of byMonth.get(m)) {
       html += `
         <article class="timeline-item" data-id="${escapeHtml(n.id)}">
-          <div class="item-date">${escapeHtml(fmtDateLong(n.date))}</div>
-          ${ownerBadgeHtml(n)}
-          <h3 class="item-title"><span class="item-title-text">${escapeHtml(n.title)}</span>${attachmentHtml(n)}</h3>
+          <div class="item-meta-line">
+            <span class="item-date">${escapeHtml(fmtDateLong(n.date))}</span>
+            ${ownerBadgeHtml(n)}
+            ${attachmentHtml(n)}
+          </div>
+          <h3 class="item-title">${escapeHtml(n.title)}</h3>
           ${n.summary ? `<p class="item-summary">${escapeHtml(n.summary)}</p>` : ""}
           ${tagsHtml(n)}
           ${metricsChips(n)}
