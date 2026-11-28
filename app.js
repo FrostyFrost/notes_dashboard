@@ -890,6 +890,8 @@ function openImageViewer({ name, previewUrl, noteId }) {
   const el = $("#image-viewer");
   const img = $("#image-viewer-img");
   imageViewer = { name, previewUrl, noteId };
+  const titleEl = $("#image-viewer-title");
+  if (titleEl) titleEl.textContent = name || "Изображение";
   iv = null;
   img.onload = () => { fitImageViewer(); };
   img.src = previewUrl;
@@ -1187,8 +1189,14 @@ async function fillModalPreview(id) {
     const pv = getPreviewFor(nn.attachment);
     if (!pv) return;
     ensurePreviewUrl({ ...nn.attachment, preview: pv }).then((url) => {
-      if (url) openImageViewer({ name: nn.attachment.name, previewUrl: url, noteId: editingId });
-    }).catch(() => {});
+      if (!url) {
+        toast("Превью недоступно — проверьте PAT в ⚙", "err", 6000);
+        return;
+      }
+      openImageViewer({ name: pv.name || nn.attachment.name, previewUrl: url, noteId: editingId });
+    }).catch((e) => {
+      toast("Не удалось загрузить превью: " + (e && e.message ? e.message : "проверьте PAT в ⚙"), "err", 8000);
+    });
   };
   const showHint = (msg) => {
     img.hidden = true;
