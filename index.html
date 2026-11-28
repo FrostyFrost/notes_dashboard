@@ -179,6 +179,20 @@
   </div>
 </div>
 
+<!-- Просмотр файла -->
+<div id="file-viewer" class="file-viewer hidden" role="dialog" aria-modal="true" aria-label="Просмотр файла">
+  <div class="file-viewer-header">
+    <h3 id="file-viewer-title">Файл</h3>
+    <button id="file-viewer-close" class="icon-btn" aria-label="Закрыть">✕</button>
+  </div>
+  <div id="file-viewer-body" class="file-viewer-body"></div>
+  <div class="file-viewer-footer">
+    <button id="file-viewer-download" class="btn btn-primary">Скачать</button>
+    <button id="file-viewer-open" class="btn btn-ghost hidden">Открыть в новой вкладке</button>
+    <span class="muted file-viewer-hint" id="file-viewer-hint"></span>
+  </div>
+</div>
+
 <div id="toast-container" class="toast-container"></div>
 
 <script src="app.js"></script>

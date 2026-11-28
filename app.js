@@ -169,7 +169,7 @@ function attachmentHtml(n) {
   if (!n.attachment) return "";
   const a = n.attachment;
   const size = a.size ? ` <span class="muted">· ${escapeHtml(fmtSize(a.size))}</span>` : "";
-  return `<div class="item-attach"><button type="button" class="attach-link" data-id="${escapeHtml(n.id)}" title="Скачать файл">📎 ${escapeHtml(a.name)}${size}</button></div>`;
+  return `<div class="item-attach"><button type="button" class="attach-link" data-id="${escapeHtml(n.id)}" title="Открыть файл">📎 ${escapeHtml(a.name)}${size}</button></div>`;
 }
 function normalizeNote(raw) {
   if (!raw || typeof raw !== "object") return null;
@@ -609,6 +609,77 @@ function renderTimeline() {
   });
 }
 
+/* ---------- Просмотр файла (оверлей прямо в приложении) ---------- */
+let viewerState = null; // { url, name, blob, mime }
+
+function isIOS() {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent || "");
+}
+
+function closeFileViewer() {
+  const viewer = $("#file-viewer");
+  if (!viewer) return;
+  viewer.classList.add("hidden");
+  if (viewerState) { URL.revokeObjectURL(viewerState.url); viewerState = null; }
+  const body = $("#file-viewer-body");
+  if (body) body.innerHTML = "";
+}
+
+function openFileViewer(att, blob, mime) {
+  const fileName = (att && att.name) || "file";
+  closeFileViewer();
+  const url = URL.createObjectURL(blob);
+  viewerState = { url, name: fileName, blob, mime };
+  $("#file-viewer-title").textContent = fileName;
+  const body = $("#file-viewer-body");
+  body.innerHTML = "";
+  const isImg = (mime || "").startsWith("image/");
+  const isPdf = mime === "application/pdf" || fileName.toLowerCase().endsWith(".pdf");
+  const openBtn = $("#file-viewer-open");
+  const hint = $("#file-viewer-hint");
+  if (isImg) {
+    const img = new Image();
+    img.src = url;
+    img.alt = fileName;
+    img.className = "file-viewer-img";
+    body.appendChild(img);
+    hint.textContent = "";
+    openBtn.classList.add("hidden");
+  } else if (isPdf && !isIOS()) {
+    const iframe = document.createElement("iframe");
+    iframe.src = url;
+    iframe.className = "file-viewer-pdf";
+    iframe.title = fileName;
+    body.appendChild(iframe);
+    hint.textContent = "";
+    openBtn.classList.remove("hidden");
+  } else {
+    body.innerHTML = `<div class="file-viewer-note"><div class="icon">📄</div><p class="muted">Встроенный предпросмотр недоступен для этого формата.<br>Используйте кнопку «Скачать».</p></div>`;
+    hint.textContent = isIOS() ? "iOS: «Скачать» откроет share-панель (Files / AirDrop)" : "";
+    openBtn.classList.add("hidden");
+  }
+  $("#file-viewer").classList.remove("hidden");
+}
+
+function downloadViewerFile() {
+  if (!viewerState) return;
+  const { url, name, blob, mime } = viewerState;
+  // iOS не умеет «скачивать» blob — отдаём в share sheet (Files / AirDrop / отправить)
+  if (isIOS()) {
+    const file = new File([blob], name, { type: mime });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { navigator.share({ files: [file] }); } catch {}
+      return;
+    }
+  }
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
 /* ---------- Вложение ---------- */
 async function openAttachmentById(id) {
   const n = notes.find((x) => x.id === id);
@@ -637,27 +708,8 @@ async function openAttachmentById(id) {
     const rawBlob = await res.blob();
     const mime = rawBlob.type || att.mime || guessMime(att.name);
     const blob = new Blob([rawBlob], { type: mime });
-    // iOS Safari не поддерживает download для blob URL — используем Share sheet (Files/AirDrop)
-    const file = new File([blob], att.name || "file", { type: mime });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file] });
-        setSyncStatus("");
-        return;
-      } catch (err) {
-        if (err && err.name === "AbortError") { setSyncStatus(""); return; }
-        // иначе пробуем обычный download
-      }
-    }
-    const objectUrl = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = objectUrl;
-    a.download = att.name || "file";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 5 * 60 * 1000);
     setSyncStatus("");
+    openFileViewer(att, blob, mime);
   } catch (e) {
     toast("Не получилось открыть файл: " + e.message, "err", 6000);
     setSyncStatus("");
@@ -1131,9 +1183,16 @@ function setupEvents() {
   });
   els.settingsModal.addEventListener("click", (e) => { if (e.target === els.settingsModal) els.settingsModal.classList.add("hidden"); });
 
+  // просмотр файла
+  $("#file-viewer-close").addEventListener("click", closeFileViewer);
+  $("#file-viewer-download").addEventListener("click", downloadViewerFile);
+  $("#file-viewer-open").addEventListener("click", () => { if (viewerState) window.open(viewerState.url, "_blank"); });
+  $("#file-viewer").addEventListener("click", (e) => { if (e.target.id === "file-viewer") closeFileViewer(); });
+
   // клавиатура
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      closeFileViewer();
       closeModal();
       els.settingsModal.classList.add("hidden");
     }
