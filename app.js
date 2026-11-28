@@ -661,10 +661,17 @@ function closeFileViewer() {
   if (body) body.innerHTML = "";
 }
 
-function openFileViewer(att, blob, mime, previewUrl) {
+async function openFileViewer(att, blob, mime, previewUrl) {
   const fileName = (att && att.name) || "file";
   closeFileViewer();
   const url = URL.createObjectURL(blob);
+  // Если явного превью нет — пробуем вывести по конвенции (<stem>-1.png для PDF)
+  if (!previewUrl && att) {
+    const derived = getPreviewFor(att);
+    if (derived) {
+      try { previewUrl = await ensurePreviewUrl({ ...att, preview: derived }); } catch { previewUrl = null; }
+    }
+  }
   viewerState = { url, name: fileName, blob, mime, previewUrl: previewUrl || null };
   $("#file-viewer-title").textContent = fileName;
   const body = $("#file-viewer-body");
@@ -705,6 +712,204 @@ function downloadViewerFile() {
   document.body.appendChild(a);
   a.click();
   a.remove();
+}
+
+/* ---------- Полноэкранный просмотр изображения (зум) ---------- */
+let imageViewer = null;  // { name, previewUrl, noteId }
+let iv = null;           // { scale, x, y, baseScale, natW, natH }
+let ivGesture = null;
+let ivTap = { count: 0, ts: 0 };
+
+function getPreviewFor(att) {
+  if (!att) return null;
+  if (att.preview) return att.preview;
+  if (att.path && /\.pdf$/i.test(att.path)) {
+    const derived = att.path.replace(/\.pdf$/i, "-1.png");
+    return { path: derived, name: derived.split("/").pop(), mime: "image/png", size: 0 };
+  }
+  return null;
+}
+
+function stageRect() { return $("#image-viewer-stage").getBoundingClientRect(); }
+
+function applyImageTransform(animate) {
+  const img = $("#image-viewer-img");
+  if (!img || !iv) return;
+  img.style.transition = animate ? "transform 0.18s ease-out" : "none";
+  img.style.transform = "translate(" + iv.x + "px, " + iv.y + "px) scale(" + iv.scale + ")";
+}
+
+function fitImageViewer() {
+  const img = $("#image-viewer-img");
+  const stage = $("#image-viewer-stage");
+  const w = img.naturalWidth, h = img.naturalHeight;
+  if (!w || !h) return;
+  const rect = stage.getBoundingClientRect();
+  const base = Math.min(rect.width / w, rect.height / h) * 0.97;
+  iv = { baseScale: base, scale: base, x: 0, y: 0, natW: w, natH: h };
+  applyImageTransform(false);
+}
+
+function clampImageZoom(s) {
+  return Math.min(iv.baseScale * 8, Math.max(iv.baseScale * 0.85, s));
+}
+
+function zoomAtPoint(px, py, newScale) {
+  if (!iv) return;
+  const rect = stageRect();
+  const cx = rect.width / 2, cy = rect.height / 2;
+  const s0 = iv.scale;
+  newScale = clampImageZoom(newScale);
+  const lx = (px - cx - iv.x) / s0;
+  const ly = (py - cy - iv.y) / s0;
+  iv.x = px - cx - newScale * lx;
+  iv.y = py - cy - newScale * ly;
+  iv.scale = newScale;
+  applyImageTransform(true);
+}
+
+function onIvPointerDown(e) {
+  if (!iv) return;
+  const stage = $("#image-viewer-stage");
+  try { stage.setPointerCapture(e.pointerId); } catch {}
+  const rect = stageRect();
+  const x = e.clientX - rect.left, y = e.clientY - rect.top;
+  if (!ivGesture || !ivGesture.pointers) {
+    ivGesture = { pointers: {}, mode: "single", startDist: 0, startScale: 0, startMid: null, lastX: x, lastY: y, moved: 0, tapCount: 0, tapTs: 0 };
+  }
+  ivGesture.pointers[e.pointerId] = { x, y };
+  const pts = Object.values(ivGesture.pointers);
+  if (pts.length === 2) {
+    ivGesture.mode = "pinch";
+    ivGesture.startDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    ivGesture.startScale = iv.scale;
+    ivGesture.startTx = iv.x;
+    ivGesture.startTy = iv.y;
+    ivGesture.startMid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+  } else {
+    ivGesture.mode = "single";
+    ivGesture.lastX = x; ivGesture.lastY = y; ivGesture.moved = 0;
+  }
+  stage.classList.add("dragging");
+  e.preventDefault();
+}
+
+function onIvPointerMove(e) {
+  if (!iv || !ivGesture) return;
+  const rect = stageRect();
+  const x = e.clientX - rect.left, y = e.clientY - rect.top;
+  if (ivGesture.pointers[e.pointerId]) ivGesture.pointers[e.pointerId] = { x, y };
+  const pts = Object.values(ivGesture.pointers);
+  if (ivGesture.mode === "pinch" && pts.length >= 2) {
+    const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+    const s0 = ivGesture.startScale;
+    const cx = rect.width / 2, cy = rect.height / 2;
+    const lx = (ivGesture.startMid.x - cx - ivGesture.startTx) / s0;
+    const ly = (ivGesture.startMid.y - cy - ivGesture.startTy) / s0;
+    const newScale = clampImageZoom(s0 * (dist / (ivGesture.startDist || 1)));
+    iv.scale = newScale;
+    iv.x = mid.x - cx - newScale * lx;
+    iv.y = mid.y - cy - newScale * ly;
+    applyImageTransform(false);
+    return;
+  }
+  if (pts.length === 1) {
+    const zoomed = iv.scale > iv.baseScale * 1.08;
+    const dx = x - ivGesture.lastX, dy = y - ivGesture.lastY;
+    ivGesture.moved += Math.abs(dx) + Math.abs(dy);
+    if (zoomed) { iv.x += dx; iv.y += dy; }
+    else { iv.y += dy > 0 ? dy * 0.9 : dy * 0.35; }
+    applyImageTransform(false);
+    ivGesture.lastX = x; ivGesture.lastY = y;
+  }
+}
+
+function onIvPointerEnd(e) {
+  if (!ivGesture) return;
+  const wasPinch = ivGesture.mode === "pinch";
+  delete ivGesture.pointers[e.pointerId];
+  const pts = Object.values(ivGesture.pointers);
+  const stage = $("#image-viewer-stage");
+  stage.classList.remove("dragging");
+  if (wasPinch) {
+    if (pts.length === 1) {
+      ivGesture.mode = "single";
+      ivGesture.lastX = pts[0].x; ivGesture.lastY = pts[0].y; ivGesture.moved = 0;
+    } else {
+      ivGesture = null;
+    }
+    if (iv && !ivGesture) { iv.scale = clampImageZoom(iv.scale); applyImageTransform(true); }
+    return;
+  }
+  if (pts.length > 0) return;
+  const now = performance.now();
+  const dt = now - ivTap.ts;
+  ivTap.count = dt < 280 ? ivTap.count + 1 : 1;
+  ivTap.ts = now;
+  const tapCount = ivTap.count;
+  const moved = ivGesture.moved || 0;
+  const dy = iv.y;
+  const tapX = ivGesture.lastX, tapY = ivGesture.lastY;
+  if (tapCount >= 2 && moved <= 12) {
+    // double tap — toggle fit/zoom at tap point
+    ivTap.count = 0;
+    if (iv.scale <= iv.baseScale * 1.08) {
+      zoomAtPoint(tapX, tapY, iv.baseScale * 2.25);
+    } else { fitImageViewer(); applyImageTransform(true); }
+  } else if (iv.scale <= iv.baseScale * 1.08 && dy > 90) {
+    // свайп вниз в режиме fit — закрыть
+    closeImageViewer();
+  } else if (iv.scale <= iv.baseScale * 1.08) {
+    // fit-режим — вернуть в исходную позицию
+    iv.x = 0; iv.y = 0; iv.scale = iv.baseScale;
+    applyImageTransform(true);
+  }
+  // в режиме зума единичный тап — без действий
+  ivGesture = null;
+}
+
+function onIvWheel(e) {
+  if (!iv) return;
+  e.preventDefault();
+  const rect = stageRect();
+  const x = e.clientX - rect.left, y = e.clientY - rect.top;
+  const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018));
+  zoomAtPoint(x, y, iv.scale * factor);
+}
+
+function onIvDblClick(e) {
+  if (!iv) return;
+  const rect = stageRect();
+  const x = e.clientX - rect.left, y = e.clientY - rect.top;
+  if (iv.scale <= iv.baseScale * 1.08) zoomAtPoint(x, y, iv.baseScale * 2.25);
+  else { fitImageViewer(); applyImageTransform(true); }
+}
+
+function openImageViewer({ name, previewUrl, noteId }) {
+  const el = $("#image-viewer");
+  const img = $("#image-viewer-img");
+  imageViewer = { name, previewUrl, noteId };
+  iv = null;
+  img.onload = () => { fitImageViewer(); };
+  img.src = previewUrl;
+  el.classList.remove("hidden");
+  document.body.classList.add("no-scroll");
+  requestAnimationFrame(() => el.classList.add("show"));
+  if (img.complete && img.naturalWidth) { fitImageViewer(); }
+}
+
+function closeImageViewer() {
+  const el = $("#image-viewer");
+  if (!el || el.classList.contains("hidden")) return;
+  el.classList.remove("show");
+  document.body.classList.remove("no-scroll");
+  ivGesture = null;
+  setTimeout(() => { if (!el.classList.contains("show")) el.classList.add("hidden"); }, 240);
+  const img = $("#image-viewer-img");
+  if (img) img.removeAttribute("src");
+  iv = null;
+  imageViewer = null;
 }
 
 /* ---------- Вложение ---------- */
@@ -759,13 +964,14 @@ async function openAttachmentById(id) {
     const rawBlob = await fetchRepoFile(att);
     const mime = rawBlob.type || att.mime || guessMime(att.name);
     const blob = new Blob([rawBlob], { type: mime });
-    // Параллельно подтягиваем картинку-предпросмотр, если есть
+    // Параллельно подтягиваем картинку-предпросмотр (явная или выведенная по конвенции)
     let previewUrl = null;
-    if (att.preview) {
-      try { previewUrl = await ensurePreviewUrl(att); } catch { previewUrl = null; }
+    const preview = getPreviewFor(att);
+    if (preview) {
+      try { previewUrl = await ensurePreviewUrl({ ...att, preview }); } catch { previewUrl = null; }
     }
     setSyncStatus("");
-    openFileViewer(att, blob, mime, previewUrl);
+    await openFileViewer(att, blob, mime, previewUrl);
   } catch (e) {
     toast("Не получилось открыть файл: " + e.message, "err", 6000);
     setSyncStatus("");
@@ -967,19 +1173,23 @@ async function fillModalPreview(id) {
   hint.textContent = "";
   img.removeAttribute("src");
   img.onerror = null;
-  let att = n && n.attachment;
-  // Старая заметка без поля preview — выводим превью по соглашению <stem>-1.png
-  let preview = att && att.preview;
-  if (!preview && att && att.path && /\.pdf$/i.test(att.path)) {
-    const derived = att.path.replace(/\.pdf$/i, "-1.png");
-    preview = { path: derived, name: derived.split("/").pop(), mime: "image/png", size: 0 };
-  }
+  const att = n && n.attachment;
+  const preview = att ? getPreviewFor(att) : null;
   if (!att || !preview) {
     strip.classList.add("hidden");
     return;
   }
   strip.classList.add("hidden");
-  img.onclick = () => { if (editingId) openAttachmentById(editingId); };
+  img.onclick = () => {
+    if (!editingId) return;
+    const nn = notes.find((x) => x.id === editingId);
+    if (!nn || !nn.attachment) return;
+    const pv = getPreviewFor(nn.attachment);
+    if (!pv) return;
+    ensurePreviewUrl({ ...nn.attachment, preview: pv }).then((url) => {
+      if (url) openImageViewer({ name: nn.attachment.name, previewUrl: url, noteId: editingId });
+    }).catch(() => {});
+  };
   const showHint = (msg) => {
     img.hidden = true;
     hint.textContent = msg;
@@ -1292,6 +1502,21 @@ function setupEvents() {
   });
   els.settingsModal.addEventListener("click", (e) => { if (e.target === els.settingsModal) els.settingsModal.classList.add("hidden"); });
 
+  // поворот экрана / изменение размера окна — пересчёт fit
+  window.addEventListener("resize", () => { if (iv) fitImageViewer(); });
+
+  // просмотр изображения (зум)
+  $("#image-viewer-stage").addEventListener("pointerdown", onIvPointerDown);
+  $("#image-viewer-stage").addEventListener("pointermove", onIvPointerMove);
+  $("#image-viewer-stage").addEventListener("pointerup", onIvPointerEnd);
+  $("#image-viewer-stage").addEventListener("pointercancel", onIvPointerEnd);
+  $("#image-viewer-stage").addEventListener("wheel", onIvWheel, { passive: false });
+  $("#image-viewer-stage").addEventListener("dblclick", onIvDblClick);
+  $("#image-viewer-close").addEventListener("click", closeImageViewer);
+  $("#image-viewer-download").addEventListener("click", () => {
+    if (imageViewer && imageViewer.noteId) downloadAttachmentById(imageViewer.noteId);
+  });
+
   // просмотр файла
   $("#file-viewer-close").addEventListener("click", closeFileViewer);
   $("#file-viewer-download").addEventListener("click", downloadViewerFile);
@@ -1300,6 +1525,7 @@ function setupEvents() {
   // клавиатура
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      closeImageViewer();
       closeFileViewer();
       closeModal();
       els.settingsModal.classList.add("hidden");
