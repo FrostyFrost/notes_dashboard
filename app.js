@@ -1369,15 +1369,31 @@ function mergeNotes(localNotes, remoteNotes, localTombstones = [], remoteTombsto
   return { notes: mergedNotes, tombstones: mergedTombstones, stats };
 }
 
-async function autoCheckRemote() {
+async function autoLoadRemote() {
+  const s = loadSettings();
+  if (!s.token) return; // без PAT нечего тянуть — локальные данные остаются
   try {
-    const text = await githubPull();
-    if (!text) return;
-    const localNorm = JSON.stringify(serializeJSONL(notes, tombstones).trim());
-    const remoteNorm = JSON.stringify(text.trim());
-    if (localNorm === remoteNorm) setSyncStatus("Синхронизировано ✓", "ok");
-    else setSyncStatus("Есть обновления на GitHub 🔄", "warn");
-  } catch (e) {}
+    setSyncStatus("Загрузка из GitHub…", "");
+    const remoteText = await githubPull();
+    if (!remoteText) { setSyncStatus("Не удалось загрузить", "err"); return; }
+    const { notes: remoteNotes, tombstones: remoteTombstones } = parseJSONL(remoteText);
+    const { notes: merged, tombstones: mergedTombstones, stats } = mergeNotes(
+      notes, remoteNotes, tombstones, remoteTombstones
+    );
+    notes = merged;
+    tombstones = mergedTombstones;
+    renderAll();
+    autoSaveFile({ silent: true });
+    if (stats.added || stats.updated) {
+      setSyncStatus("Загружено из GitHub ✓", "ok");
+      toast(`Загружено из облака — новых: ${stats.added}, обновлено: ${stats.updated}`, "ok", 6000);
+    } else {
+      setSyncStatus("Синхронизировано ✓", "ok");
+    }
+  } catch (e) {
+    setSyncStatus("Ошибка загрузки", "err");
+    // Ошибку не показываем повторно каждые открытие — локальные данные остаются валидными
+  }
 }
 
 async function syncAll() {
@@ -1543,6 +1559,7 @@ function setupEvents() {
   $("#image-viewer-stage").addEventListener("wheel", onIvWheel, { passive: false });
   $("#image-viewer-stage").addEventListener("dblclick", onIvDblClick);
   $("#image-viewer-close").addEventListener("click", closeImageViewer);
+  $("#image-viewer-close-bottom").addEventListener("click", closeImageViewer);
   $("#image-viewer-download").addEventListener("click", () => {
     if (imageViewer && imageViewer.noteId) downloadAttachmentById(imageViewer.noteId);
   });
@@ -1569,7 +1586,7 @@ async function init() {
   setupEvents();
   await loadNotes();
   renderAll();
-  autoCheckRemote().catch(() => {});
+  await autoLoadRemote().catch(() => {});
 }
 
 document.addEventListener("DOMContentLoaded", init);

@@ -197,6 +197,24 @@
   </div>
 </div>
 
+<!-- Просмотр изображения (зум, полноэкранный) -->
+<div id="image-viewer" class="image-viewer hidden" role="dialog" aria-modal="true" aria-label="Просмотр изображения">
+  <div class="image-viewer-header">
+    <h3 id="image-viewer-title">Изображение</h3>
+    <div class="image-viewer-actions">
+      <button id="image-viewer-download" class="btn btn-ghost btn-sm">Скачать</button>
+      <button id="image-viewer-close" class="icon-btn" aria-label="Закрыть">✕</button>
+    </div>
+  </div>
+  <div class="image-viewer-stage" id="image-viewer-stage">
+    <img id="image-viewer-img" alt="Просмотр изображения" draggable="false">
+  </div>
+  <div class="image-viewer-footer">
+    <button type="button" id="image-viewer-close-bottom" class="image-viewer-close-btn">Закрыть ✕</button>
+    <span class="muted">2 пальца — приблизить · двойной тап — 1x/2x · свайп вниз — закрыть</span>
+  </div>
+</div>
+
 <div id="toast-container" class="toast-container"></div>
 
 <script src="app.js"></script>

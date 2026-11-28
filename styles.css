@@ -280,8 +280,11 @@ body.no-scroll { overflow: hidden; }
 .image-viewer-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; cursor: grab; }
 .image-viewer-stage.dragging { cursor: grabbing; }
 .image-viewer-stage img { display: block; max-width: none; max-height: none; transform-origin: 50% 50%; user-select: none; pointer-events: none; }
-.image-viewer-footer { text-align: center; padding: 12px; border-top: 1px solid rgba(255,255,255,0.08); }
-.image-viewer-footer span { font-size: 12px; color: #8fa0bb; }
+.image-viewer-footer { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 14px; border-top: 1px solid rgba(255,255,255,0.08); }
+.image-viewer-footer span { font-size: 12px; color: #8fa0bb; text-align: center; }
+.image-viewer-close-btn { min-height: 48px; min-width: 180px; padding: 12px 28px; border-radius: 14px; background: rgba(255,255,255,0.12); color: #fff; font-size: 16px; font-weight: 600; border: 1px solid rgba(255,255,255,0.16); cursor: pointer; touch-action: manipulation; }
+.image-viewer-close-btn:active { background: rgba(255,255,255,0.20); }
+.image-viewer-actions .icon-btn { font-size: 22px; min-width: 44px; min-height: 44px; padding: 4px 10px; touch-action: manipulation; }
 @media (max-width: 700px) {
   .image-viewer-footer { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
 }
