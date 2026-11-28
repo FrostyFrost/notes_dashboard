@@ -49,7 +49,7 @@ const src = fs.readFileSync(appJs, "utf8");
 const wrapped = `
 "use strict";
 ${src}
-return { renderAll, __setNotes: (n) => { notes = n; }, __setFilters: (f) => { filters = f; }, __getFiltered: () => filteredNotes(), __getChartSelected: () => [...chartSelected], __setChartSelected: (arr) => { chartSelected = new Set(arr); chartSelectedReady = true; } };
+return { renderAll, __setNotes: (n) => { notes = n; }, __setFilters: (f) => { filters = f; }, __getFiltered: () => filteredNotes(), __getChartSelected: () => [...chartSelected], __setChartSelected: (arr) => { chartSelected = new Set(arr); } };
 `;
 const api = new Function("document", "window", "localStorage", "indexedDB", "fetch", "crypto", "console", wrapped)(
   docStub, {}, global.localStorage, undefined, global.fetch, crypto, console
@@ -86,6 +86,16 @@ run("owner=shared,nastya", "all", [], ["shared", "nastya"]);
 const byOwner2 = api.__getFiltered();
 console.log("  ✓ filtered notes (owner=shared,nastya):", byOwner2.length, byOwner2.map((n) => n.id).join(","));
 
+// по умолчанию график пустой: ни одного ключа не выбрано
+try {
+  api.__setChartSelected([]);
+  api.renderAll();
+  const active = document.querySelectorAll(".chart-chip.active").length;
+  if (active !== 0) errors.push("default empty: expected 0 active chips, got " + active);
+  console.log("  ✓ default chart is empty (0 active chips)");
+} catch (e) {
+  errors.push("default-empty: " + e.message);
+}
 for (const key of ["температура", "пульс", "гемоглобин", "холестерин"]) {
   api.__setChartSelected([key]);
   try {

@@ -20,8 +20,7 @@ let editingId = null;
 let fileHandle = null;
 /* График: множественные показатели */
 const CHART_PALETTE = ["#5b8def", "#f5a524", "#34d399", "#a78bfa", "#f472b6", "#22d3ee", "#fb923c", "#a3e635", "#f87171", "#facc15", "#2dd4bf", "#e879f9"];
-let chartSelected = new Set();  // выбранные ключи графика
-let chartSelectedReady = false; // false до первого рендера (тогда выбираются ключи с >= 2 точками)
+let chartSelected = new Set();  // выбранные ключи графика — сперва пустой (по умолчанию график пустой)
 let chartHoverState = null;     // метаданные для hover-тултипа
 let chartLastX = null;          // x-позиция кросс-линии по событию
 
@@ -42,6 +41,7 @@ const els = {
   chartBody: $("#chart-body"),
   chartTooltip: $("#chart-tooltip"),
   chartNote: $("#chart-note"),
+  chartHoverText: $("#chart-hover-text"),
   chartEmpty: $("#chart-empty"),
   syncStatus: $("#sync-status"),
   modal: $("#modal"),
@@ -1027,21 +1027,11 @@ function renderChartChips() {
   const keys = allKeys();
   if (!keys.length) {
     els.chartKeys.innerHTML = `<span class="muted">Нет показателей — добавьте метрики в заметки</span>`;
-    chartSelectedReady = true;
     chartSelected = new Set();
     return;
   }
   // отбросить ключи, исчезнувшие из данных
   for (const k of [...chartSelected]) if (!keys.includes(k)) chartSelected.delete(k);
-  if (!chartSelectedReady) {
-    // первый рендер: переключаем показатели с минимум двумя точками
-    const counts = {};
-    for (const n of notes) for (const k of Object.keys(n.values || {})) {
-      if (typeof n.values[k] === "number" && isFinite(n.values[k])) counts[k] = (counts[k] || 0) + 1;
-    }
-    chartSelected = new Set(keys.filter((k) => (counts[k] || 0) >= 2));
-    chartSelectedReady = true;
-  }
   els.chartKeys.innerHTML = keys.map((k) => {
     const active = chartSelected.has(k);
     const color = chartColorFor(k);
@@ -1051,8 +1041,8 @@ function renderChartChips() {
 }
 
 function hideChartTooltip() {
-  if (!els.chartTooltip) return;
-  els.chartTooltip.classList.add("hidden");
+  if (els.chartTooltip) els.chartTooltip.classList.add("hidden");
+  // текстовый блок под графиком остаётся с последней выбранной датой — его читают пользователи
   const svg = els.chartBody ? els.chartBody.querySelector("svg") : null;
   if (svg) {
     svg.querySelectorAll(".chart-dot.active").forEach((d) => d.classList.remove("active"));
@@ -1064,6 +1054,10 @@ function hideChartTooltip() {
 function renderChart() {
   renderChartChips();
   hideChartTooltip();
+  if (els.chartHoverText) {
+    els.chartHoverText.innerHTML = "";
+    els.chartHoverText.classList.add("hidden");
+  }
   const list = filteredNotes();
 
   const series = [];
@@ -1083,6 +1077,10 @@ function renderChart() {
     els.chartBody.innerHTML = "";
     els.chartStats.innerHTML = "";
     els.chartNote.textContent = "";
+    if (els.chartHoverText) {
+      els.chartHoverText.innerHTML = "";
+      els.chartHoverText.classList.add("hidden");
+    }
     els.chartEmpty.classList.remove("hidden");
     els.chartEmpty.textContent = chartSelected.size
       ? "Нет данных для выбранных показателей в выбранном периоде"
@@ -1156,7 +1154,7 @@ function renderChart() {
       <line id="chart-crosshair" class="chart-crosshair" y1="${padT}" y2="${padT + innerH}" x1="0" x2="0" visibility="hidden"/>
     </svg>
   `;
-  els.chartNote.textContent = "Строится в собственном диапазоне каждого показателя (0–100%); точные значения — в подсказке при наведении.";
+  els.chartNote.textContent = "Строится в собственном диапазоне каждого показателя (0–100%); точные значения — в подсказке при наведении (или после тапа).";
 
   chartHoverState = {
     unionDates, n, W, H, padL, padR, padT, innerW, innerH,
@@ -1167,6 +1165,17 @@ function renderChart() {
       pts: m.pts.map((p) => ({ date: p.date, value: p.value, title: p.title })),
     })),
   };
+}
+
+function chartHoverHtml(st, date) {
+  const rows = [];
+  for (const s of st.series) {
+    const p = s.pts.find((p) => p.date === date);
+    if (!p) continue;
+    rows.push(`<div class="chart-tooltip-row"><i style="background:${s.color}"></i><span class="chart-tooltip-key">${escapeHtml(s.key)}</span><b>${escapeHtml(fmtNum(p.value))}</b></div>`);
+  }
+  const rowsHtml = rows.length ? rows.join("") : `<div class="chart-tooltip-row"><span class="chart-tooltip-key">—</span></div>`;
+  return `<div class="chart-tooltip-date">${escapeHtml(date.slice(5).replace("-", "."))}</div>${rowsHtml}`;
 }
 
 function showChartTooltip(clientX, clientY) {
@@ -1191,14 +1200,15 @@ function showChartTooltip(clientX, clientY) {
   }
   svg.querySelectorAll(".chart-dot").forEach((d) => d.classList.toggle("active", d.getAttribute("data-date") === date));
 
-  const rows = [];
-  for (const s of st.series) {
-    const p = s.pts.find((p) => p.date === date);
-    if (!p) continue;
-    rows.push(`<div class="chart-tooltip-row"><i style="background:${s.color}"></i><span class="chart-tooltip-key">${escapeHtml(s.key)}</span><b>${escapeHtml(fmtNum(p.value))}</b></div>`);
+  const hoverHtml = chartHoverHtml(st, date);
+  if (els.chartHoverText) {
+    els.chartHoverText.innerHTML = hoverHtml;
+    els.chartHoverText.classList.remove("hidden");
   }
-  els.chartTooltip.innerHTML = `<div class="chart-tooltip-date">${escapeHtml(date.slice(5).replace("-", "."))}</div>${rows.length ? rows.join("") : `<div class="chart-tooltip-row"><span class="chart-tooltip-key">—</span></div>`}`;
-  els.chartTooltip.classList.remove("hidden");
+  if (els.chartTooltip) {
+    els.chartTooltip.innerHTML = hoverHtml;
+    els.chartTooltip.classList.remove("hidden");
+  }
 
   const card = els.chartBody.closest(".chart-card");
   if (!card) return;

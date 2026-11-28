@@ -211,6 +211,15 @@ select:focus, input:focus, textarea:focus { outline: none; border-color: var(--p
 
 .chart-note { font-size: 10.5px; margin: 6px 0 0; line-height: 1.4; }
 
+.chart-hover-text { display: block; margin: 8px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2, var(--surface)); font-size: 12px; }
+.chart-hover-text .chart-tooltip-date { margin-bottom: 6px; }
+@media (hover: hover) and (pointer: fine) {
+  .chart-hover-text { display: none; }
+}
+@media (pointer: coarse) {
+  .chart-tooltip { display: none !important; }
+}
+
 .chart-tooltip { position: absolute; z-index: 6; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); padding: 8px 10px; font-size: 12px; pointer-events: none; min-width: 150px; }
 .chart-tooltip-date { color: var(--muted); font-size: 11px; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
 .chart-tooltip-row { display: flex; align-items: center; gap: 7px; padding: 2px 0; }
