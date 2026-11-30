@@ -46,6 +46,9 @@ function filterSummaryText() {
 }
 let editingId = null;
 let fileHandle = null;
+const DEMO_FILE = "demo/sample-notes.jsonl";  // демо-записи публичного UI-репо
+let demoMode = false;                           // true = отображаются демо-записи из demo/
+/* Демо-записи: только публичные, не сохраняются, не синхронизируются */
 /* График: множественные показатели */
 const CHART_PALETTE = ["#5b8def", "#f5a524", "#34d399", "#a78bfa", "#f472b6", "#22d3ee", "#fb923c", "#a3e635", "#f87171", "#facc15", "#2dd4bf", "#e879f9"];
 let chartSelected = new Set();  // выбранные ключи графика — сперва пустой (по умолчанию график пустой)
@@ -282,6 +285,7 @@ function serializeJSONL(list, tombs = []) {
 /* ---------- localStorage ---------- */
 const LS_KEY = "notes.data";
 function saveLocalStorage() {
+  if (demoMode) return;
   try {
     localStorage.setItem(LS_KEY, JSON.stringify({ notes, tombstones }));
   } catch (e) {
@@ -382,6 +386,7 @@ async function writeFileHandle(handle, content) {
 
 let fileBoundToastShown = false;
 async function autoSaveFile({ silent = false } = {}) {
+  if (demoMode) return;  // демо-данные не сохраняются в localStorage/файл
   saveLocalStorage();
   if (!fileHandle) {
     if (!silent && !fileBoundToastShown) {
@@ -662,8 +667,20 @@ function isIOS() {
   return /iPhone|iPad|iPod/.test(navigator.userAgent || "");
 }
 
+function isDemoPath(p) {
+  return !!p && /^demo\//i.test(p);
+}
+
 async function fetchRepoFile(att) {
   const s = loadSettings();
+  if (att && att.path && isDemoPath(att.path)) {
+    const res = await fetch(att.path, { cache: "no-cache" });
+    if (!res.ok) {
+      const msg = res.status === 404 ? "файл не найден" : "HTTP " + res.status;
+      throw new Error(`Демо-файл недоступен — ${msg} (${att.path})`);
+    }
+    return res.blob();
+  }
   const url = `https://api.github.com/repos/${s.repo}/contents/${att.path.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(s.branch)}`;
   const headers = { Authorization: `Bearer ${s.token}`, Accept: "application/vnd.github.raw", "User-Agent": "notes-app" };
   const res = await fetch(url, { headers });
@@ -984,11 +1001,11 @@ async function downloadAttachmentById(id) {
   const n = notes.find((x) => x.id === id);
   if (!n || !n.attachment) return;
   const s = loadSettings();
-  if (!s.token) {
+  const att = n.attachment;
+  if (!s.token && !isDemoPath(att.path)) {
     toast("Нет GitHub PAT. Откройте ⚙ и введите токен — файл будет прочитан из private-репозитория", "err", 6000);
     return;
   }
-  const att = n.attachment;
   setSyncStatus("Загрузка файла…");
   try {
     const rawBlob = await fetchRepoFile(att);
@@ -1021,11 +1038,11 @@ async function openAttachmentById(id) {
   const n = notes.find((x) => x.id === id);
   if (!n || !n.attachment) return;
   const s = loadSettings();
-  if (!s.token) {
+  const att = n.attachment;
+  if (!s.token && !isDemoPath(att.path)) {
     toast("Нет GitHub PAT. Откройте ⚙ и введите токен — файл будет прочитан из private-репозитория", "err", 6000);
     return;
   }
-  const att = n.attachment;
   try {
     setSyncStatus("Чтение файла…");
     const rawBlob = await fetchRepoFile(att);
@@ -1304,7 +1321,14 @@ function showChartTooltip(clientX, clientY) {
   els.chartTooltip.style.top = top + "px";
 }
 
+function setDemoBadge() {
+  const el = document.getElementById("demo-badge");
+  if (!el) return;
+  el.classList.toggle("hidden", !demoMode);
+}
+
 function renderAll() {
+  setDemoBadge();
   renderStats();
   renderFilters();
   renderTimeline();
@@ -1343,6 +1367,10 @@ function readMetricsFromForm() {
 }
 
 function openModal(id = null) {
+  if (demoMode && !id) {
+    toast("Демо-режим — личные заметки недоступны. Настройте GitHub в ⚙ и откройте личные записи", "err", 7000);
+    return;
+  }
   if (id) {
     const n = notes.find((x) => x.id === id);
     if (!n) return;
@@ -1443,6 +1471,11 @@ function closeModal() {
   if (els.noteDownload) els.noteDownload.classList.add("hidden");
 }
 function saveNoteFromForm() {
+  if (demoMode) {
+    toast("Демо-режим — правки недоступны. Право на запись можно получить через личную синхронизацию", "err", 7000);
+    closeModal();
+    return;
+  }
   const title = els.noteTitle.value.trim();
   if (!title) { toast("Введите заголовок", "err"); return; }
   const date = els.noteDate.value || todayISO();
@@ -1482,6 +1515,10 @@ function saveNoteFromForm() {
   toast(existing ? "Заметка обновлена" : "Заметка добавлена");
 }
 function deleteNote(id) {
+  if (demoMode) {
+    toast("Демо-режим — удаление недоступно", "err", 6000);
+    return;
+  }
   if (!confirm("Удалить заметку?")) return;
   notes = notes.filter((n) => n.id !== id);
   tombstones = [...tombstones.filter((t) => t.id !== id), { id, deletedAt: new Date().toISOString() }];
@@ -1513,6 +1550,23 @@ async function loadNotes() {
     tombstones = fromLs.tombstones;
     setSyncStatus("Загружено из localStorage", "ok");
     return;
+  }
+  // Пустой профиль (свежий браузер / публичный деплой) — подгружаем демо-записи
+  try {
+    const res = await fetch(DEMO_FILE, { cache: "no-cache" });
+    if (res.ok) {
+      const text = await res.text();
+      const { notes: demoNotes, tombstones: demoTombs } = parseJSONL(text);
+      if (demoNotes.length) {
+        notes = demoNotes;
+        tombstones = demoTombs;
+        demoMode = true;
+        setSyncStatus("Демо — тестовые данные", "demo");
+        return;
+      }
+    }
+  } catch (e) {
+    console.warn("Демо-загрузка не удалась:", e);
   }
   notes = [];
   tombstones = [];
@@ -1564,6 +1618,12 @@ function mergeNotes(localNotes, remoteNotes, localTombstones = [], remoteTombsto
 async function autoLoadRemote() {
   const s = loadSettings();
   if (!s.token) return; // без PAT нечего тянуть — локальные данные остаются
+  const demoBackup = demoMode ? { notes, tombstones } : null;
+  if (demoMode) {
+    notes = [];
+    tombstones = [];
+    demoMode = false;
+  }
   try {
     setSyncStatus("Загрузка из GitHub…", "");
     const remoteText = await githubPull();
@@ -1585,11 +1645,22 @@ async function autoLoadRemote() {
   } catch (e) {
     setSyncStatus("Ошибка загрузки", "err");
     // Ошибку не показываем повторно каждые открытие — локальные данные остаются валидными
+    if (demoBackup) {
+      notes = demoBackup.notes;
+      tombstones = demoBackup.tombstones;
+      demoMode = true;
+      renderAll();
+      setSyncStatus("Демо — тестовые данные", "demo");
+    }
   }
 }
 
 async function syncAll() {
   const s = loadSettings();
+  if (demoMode) {
+    toast("Демо-режим — личная синхронизация недоступна. Откройте ⚙ и введите PAT, затем загрузите личные заметки", "err", 8000);
+    return;
+  }
   setSyncStatus("Синхронизация…", "");
   let remoteText;
   try {
@@ -1668,6 +1739,7 @@ function setupEvents() {
       const { notes: parsed, tombstones: parsedTombs } = parseJSONL(text);
       notes = parsed;
       tombstones = parsedTombs;
+      demoMode = false;
       fileHandle = h;
       idbPut(NOTE_SELECT_FILE_ACTIVE_KEY, h);
       renderAll();
