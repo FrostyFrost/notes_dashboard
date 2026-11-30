@@ -51,6 +51,14 @@ html, body {
 .sync-status.ok { color: var(--success); border-color: rgba(47,191,113,0.35); background: rgba(47,191,113,0.08); }
 .sync-status.err { color: var(--danger); border-color: rgba(229,83,75,0.35); background: rgba(229,83,75,0.08); }
 .sync-status.warn { color: var(--warning); border-color: rgba(245,166,35,0.35); background: rgba(245,166,35,0.08); }
+.sync-status.demo { color: var(--warning); border-color: rgba(245,166,35,0.45); background: rgba(245,166,35,0.12); font-weight: 600; }
+
+.demo-badge {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  color: #fff; background: linear-gradient(135deg, #d97706, #f59e0b);
+  padding: 3px 9px; border-radius: 999px; box-shadow: 0 1px 4px rgba(217,119,6,0.35);
+  cursor: default; user-select: none;
+}
 
 .header-right { display: flex; align-items: center; gap: 8px; }
 
