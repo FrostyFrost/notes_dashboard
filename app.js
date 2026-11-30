@@ -29,7 +29,7 @@ function setView(name) {
 
 function filterSummaryText() {
   const parts = [];
-  if (filters.owners.size) parts.push("владелец: " + [...filters.owners].join(", "));
+  if (filters.owners.size) parts.push("владелец: " + [...filters.owners].map(ownerLabel).join(", "));
   else parts.push("все владельцы");
   if (filters.tags.size) parts.push("теги: " + [...filters.tags].join(", "));
   else parts.push("все теги");
@@ -91,6 +91,7 @@ const els = {
   noteTags: $("#note-tags"),
   noteOwner: $("#note-owner"),
   knownTags: $("#known-tags"),
+  knownOwners: $("#known-owners"),
   noteBody: $("#note-body"),
   metricsRows: $("#metrics-rows"),
   noteDelete: $("#note-delete"),
@@ -175,20 +176,44 @@ function normalizeValues(raw) {
   }
   return out;
 }
-const OWNERS = ["andrey", "nastya", "shared"];
-const OWNER_LABELS = { andrey: "Андрей", nastya: "Настя", shared: "Общее" };
+// По умолчанию — только «Общее». Прочих владельцев пользователи создают сами (в поле «Кому»).
+// LEGACY_OWNER_LABELS — только для рендера старых данных (andrey/nastya), не для новых записей.
+const OWNER_LABELS = { shared: "Общее" };
+const LEGACY_OWNER_LABELS = { andrey: "Андрей", nastya: "Настя" };
+
+function ownerLabel(key) {
+  if (!key) return "Общее";
+  if (OWNER_LABELS[key]) return OWNER_LABELS[key];
+  if (LEGACY_OWNER_LABELS[key]) return LEGACY_OWNER_LABELS[key];
+  return key.split("-").map((p) => (p ? p[0].toUpperCase() + p.slice(1) : "")).join("-");
+}
 function normalizeOwner(v) {
   if (typeof v !== "string") return "shared";
   const s = v.trim().toLowerCase();
   if (!s) return "shared";
-  if (s.startsWith("анд") || s.startsWith("and")) return "andrey";
-  if (s.startsWith("наст") || s.startsWith("nast") || s.startsWith("настя") || s.startsWith("наталья")) return "nastya";
-  if (s.startsWith("общ") || s.startsWith("shared") || s.startsWith("gen") || s === "all") return "shared";
-  return "shared";
+  if (["общее", "общий", "shared", "all"].includes(s)) return "shared";
+  // legacy ключи из старых данных сохраняем как есть
+  if (["andrey", "nastya"].includes(s)) return s;
+  // пользовательский ввод — slug (кириллица сохраняется, пробелы → «-»)
+  return s.replace(/\s+/g, "-");
+}
+function ownerKeySafe(key) {
+  const s = String(key || "").trim().toLowerCase();
+  return /^[a-zа-яё0-9-]+$/i.test(s) ? s : "shared";
 }
 function ownerBadgeHtml(n) {
-  const o = OWNER_LABELS[n && n.owner] ? n.owner : "shared";
-  return `<span class="owner-badge owner-${o}">${escapeHtml(OWNER_LABELS[o])}</span>`;
+  const o = ownerKeySafe(n && n.owner ? normalizeOwner(n.owner) : "shared");
+  return `<span class="owner-badge owner-${o}">${escapeHtml(ownerLabel(o))}</span>`;
+}
+function fillKnownOwners() {
+  const users = new Set();
+  for (const n of notes) {
+    const o = normalizeOwner(n.owner || "");
+    if (o) users.add(o);
+  }
+  users.delete("shared"); // «Общее» — по умолчанию, не предлагаем как вариант
+  const list = [...users].sort();
+  els.knownOwners.innerHTML = list.map((u) => `<option value="${escapeHtml(ownerLabel(u))}"></option>`).join("");
 }
 function normalizePreview(p) {
   if (!p || typeof p !== "object") return null;
@@ -547,12 +572,24 @@ function filteredNotes() {
 }
 
 function ownerChipsHtml() {
-  const counts = new Map(OWNERS.map((o) => [o, 0]));
-  for (const n of notes) counts.set(n.owner, (counts.get(n.owner) || 0) + 1);
-  return OWNERS.map((o) => {
+  const counts = new Map();
+  for (const n of notes) {
+    const o = ownerKeySafe(normalizeOwner(n.owner));
+    counts.set(o, (counts.get(o) || 0) + 1);
+  }
+  const keys = [...counts.keys()];
+  keys.sort((a, b) => {
+    if (a === "shared") return -1;
+    if (b === "shared") return 1;
+    const d = counts.get(b) - counts.get(a);
+    return d !== 0 ? d : a.localeCompare(b);
+  });
+  return keys.map((o) => {
     const active = filters.owners.has(o);
     const cnt = counts.get(o) || 0;
-    return `<button type="button" class="owner-chip owner-${o} ${active ? "active" : ""}" data-owner="${o}" title="Показать: ${escapeHtml(OWNER_LABELS[o])}">${escapeHtml(OWNER_LABELS[o])} <span class="cnt">${cnt}</span></button>`;
+    const label = ownerLabel(o);
+    const oSafe = ownerKeySafe(o);
+    return `<button type="button" class="owner-chip owner-${oSafe} ${active ? "active" : ""}" data-owner="${oSafe}" title="Показать: ${escapeHtml(label)}">${escapeHtml(label)} <span class="cnt">${cnt}</span></button>`;
   }).join("");
 }
 function renderOwnerFilter() {
@@ -1381,7 +1418,7 @@ function openModal(id = null) {
     els.noteDate.value = n.date;
     els.noteSummary.value = n.summary;
     els.noteTags.value = n.tags.join(", ");
-    els.noteOwner.value = n.owner || "shared";
+    els.noteOwner.value = ownerLabel(normalizeOwner(n.owner));
     els.noteBody.value = n.body;
     els.metricsRows.innerHTML = "";
     for (const [k, v] of Object.entries(n.values || {})) addMetricRow(k, fmtNum(v));
@@ -1394,7 +1431,7 @@ function openModal(id = null) {
     els.noteDate.value = todayISO();
     els.noteSummary.value = "";
     els.noteTags.value = "";
-    els.noteOwner.value = "shared";
+    els.noteOwner.value = "";
     els.noteBody.value = "";
     els.metricsRows.innerHTML = "";
     addMetricRow();
@@ -1403,6 +1440,7 @@ function openModal(id = null) {
   const nForAtt = id ? notes.find((x) => x.id === id) : null;
   els.noteDownload.classList.toggle("hidden", !(nForAtt && nForAtt.attachment));
   fillKnownTags();
+  fillKnownOwners();
   fillModalPreview(id).catch(() => {});
   els.modal.classList.remove("hidden");
   setTimeout(() => els.noteTitle.focus(), 30);

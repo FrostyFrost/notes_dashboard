@@ -115,7 +115,8 @@ check("normalizeValues: junk dropped", !("junk" in vals) && !("empty" in vals));
 check("normalizeNote: missing title -> null", api.normalizeNote({ date: "2026-01-01" }) === null);
 check("normalizeNote: bad date -> today", /^\d{4}-\d{2}-\d{2}$/.test(api.normalizeNote({ title: "x", date: "bad" }).date));
 check("normalizeNote: missing owner -> shared", api.normalizeNote({ title: "x" }).owner === "shared");
-check("normalizeNote: cyrillic owner -> normalized", api.normalizeNote({ title: "x", owner: "общее" }).owner === "shared" && api.normalizeNote({ title: "x", owner: "Настя" }).owner === "nastya" && api.normalizeNote({ title: "x", owner: "андрей" }).owner === "andrey");
+check("normalizeNote: cyrillic owner -> normalized", api.normalizeNote({ title: "x", owner: "общее" }).owner === "shared" && api.normalizeNote({ title: "x", owner: "Настя" }).owner === "настя" && api.normalizeNote({ title: "x", owner: "андрей" }).owner === "андрей");
+check("normalizeNote: legacy owner keys preserved", api.normalizeNote({ title: "x", owner: "andrey" }).owner === "andrey" && api.normalizeNote({ title: "x", owner: "nastya" }).owner === "nastya");
 
 // 7) filter by tag
 const byTag = (tag) => parsed.filter((n) => n.tags.includes(tag));

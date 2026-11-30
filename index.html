@@ -118,11 +118,8 @@
       </label>
       <label class="field">
         <span>Кому</span>
-        <select id="note-owner">
-          <option value="andrey">Андрей</option>
-          <option value="nastya">Настя</option>
-          <option value="shared" selected>Общее</option>
-        </select>
+        <input type="text" id="note-owner" list="known-owners" maxlength="60" placeholder="Общее" autocomplete="off">
+        <datalist id="known-owners"></datalist>
       </label>
       <label class="field">
         <span>Теги</span>
